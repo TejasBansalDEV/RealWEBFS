@@ -20,7 +20,9 @@ export const DEG = Math.PI / 180;
 export type V3 = [number, number, number];
 export const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export const norm = (a: V3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+/** Length of a vector; much lighter than Math.hypot, which makes garbage on every call */
+export const hyp = (a: number, b: number, c = 0) => Math.sqrt(a * a + b * b + c * c);
+export const norm = (a: V3): V3 => { const l = hyp(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -33,11 +35,11 @@ export const toVec = (lat: number, lon: number): V3 => {
 };
 export const latOf = (u: V3) => Math.asin(clamp(u[2], -1, 1)) / DEG;
 export const lonOf = (u: V3) => Math.atan2(u[1], u[0]) / DEG;
-export const angleBetween = (a: V3, b: V3) => { const c = cross(a, b); return Math.atan2(Math.hypot(c[0], c[1], c[2]), dot(a, b)); };
+export const angleBetween = (a: V3, b: V3) => { const c = cross(a, b); return Math.atan2(hyp(c[0], c[1], c[2]), dot(a, b)); };
 /** Ground distance in game metres */
 export const distance = (a: V3, b: V3) => angleBetween(a, b) * R;
 
-export const eastAt = (u: V3): V3 => { const h = Math.hypot(u[0], u[1]); return h < 1e-9 ? [0, 1, 0] : [-u[1] / h, u[0] / h, 0]; };
+export const eastAt = (u: V3): V3 => { const h = hyp(u[0], u[1]); return h < 1e-9 ? [0, 1, 0] : [-u[1] / h, u[0] / h, 0]; };
 
 /** A fixed spot on the ground with its own compass directions */
 export interface Site { u: V3; e: V3; n: V3 }
@@ -46,7 +48,7 @@ export const siteAt = (lat: number, lon: number) => site(toVec(lat, lon));
 
 /** The point x metres east and y metres north of a site */
 export function offset(s: Site, x: number, y: number, out: V3 = [0, 0, 0]): V3 {
-  const d = Math.hypot(x, y);
+  const d = hyp(x, y);
   if (d < 1e-6) { out[0] = s.u[0]; out[1] = s.u[1]; out[2] = s.u[2]; return out; }
   const a = d / R, c = Math.cos(a), k = Math.sin(a) / d;
   for (let i = 0; i < 3; i++) out[i] = s.u[i] * c + (s.e[i] * x + s.n[i] * y) * k;
@@ -54,7 +56,7 @@ export function offset(s: Site, x: number, y: number, out: V3 = [0, 0, 0]): V3 {
 }
 /** Inverse of offset: where a point sits on a site's local map, in metres */
 export function local(s: Site, p: V3, out: [number, number] = [0, 0]): [number, number] {
-  const a = dot(p, s.e), b = dot(p, s.n), c = dot(p, s.u), h = Math.hypot(a, b);
+  const a = dot(p, s.e), b = dot(p, s.n), c = dot(p, s.u), h = hyp(a, b);
   const k = h < 1e-12 ? R : (Math.atan2(h, c) * R) / h;
   out[0] = a * k; out[1] = b * k; return out;
 }
@@ -66,7 +68,7 @@ export class Frame implements Site {
   constructor(u: V3) { const s = site(u); this.u = s.u; this.e = s.e; this.n = s.n; }
   /** Slides the frame over the ground, in metres along its own axes */
   move(x: number, y: number) {
-    const d = Math.hypot(x, y); if (d < 1e-9) return;
+    const d = hyp(x, y); if (d < 1e-9) return;
     const a = d / R, c = Math.cos(a), s = Math.sin(a), tx = x / d, ty = y / d;
     const t: V3 = [0, 0, 0], u0 = this.u;
     for (let i = 0; i < 3; i++) t[i] = this.e[i] * tx + this.n[i] * ty;
@@ -90,7 +92,7 @@ export const drop = (d: number) => (d <= FLAT ? 0 : ((d - FLAT) * (d - FLAT)) / 
 
 /** Matrix that puts something built around site s into the scene; returns its distance */
 export function place(f: Site, s: Site, m: Matrix4, y = 0): number {
-  const a = dot(s.u, f.e), b = dot(s.u, f.n), c = dot(s.u, f.u), h = Math.hypot(a, b);
+  const a = dot(s.u, f.e), b = dot(s.u, f.n), c = dot(s.u, f.u), h = hyp(a, b);
   const ang = Math.atan2(h, c), d = ang * R;
   const dx = h < 1e-12 ? 1 : a / h, dn = h < 1e-12 ? 0 : b / h;
   // direction of travel on arrival, in the site's own axes

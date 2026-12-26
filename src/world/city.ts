@@ -1,6 +1,6 @@
 /** Block-built cities with lit windows, styled by region, plus hand-made landmarks. */
 import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial } from 'three';
-import { hash, local, offset, rng, site, smooth, clamp } from '../geo';
+import { hash, local, offset, rng, site, smooth, clamp, hyp } from '../geo';
 import type { Airport, City, WorldData } from './data';
 import type { Heights } from './height';
 import { atmos } from './light';
@@ -72,9 +72,9 @@ export function buildCity(hs: Heights, c: City, quality: number): Built {
   };
   const max = Math.round(3600 * quality);
   for (let i = -N; i <= N && mats.length / 16 < max; i++) for (let j = -N; j <= N; j++) {
-    const gx = i * block, gy = j * block, x = gx * cs - gy * sn, y = gx * sn + gy * cs, dist = Math.hypot(x, y) / c.r; if (dist > 1.12) continue;
+    const gx = i * block, gy = j * block, x = gx * cs - gy * sn, y = gx * sn + gy * cs, dist = hyp(x, y) / c.r; if (dist > 1.12) continue;
     const seed = r(), core = Math.exp(-dist * dist * 9), keep = 0.97 - smooth(0.35, 1.12, dist) * 0.62; if (seed > keep) continue; if ((i % 7 === 0 && j % 5 === 0) || i % 6 === 0 && dist > 0.1) continue; // parks and avenues
-    const u = offset(c.site, x, y), g = hs.at(u, near); if (g.coast < 45 || g.field > 0.05) continue; const h0 = g.h - 2.5, cap = keepOut(near, u, g.h); if (cap < 6) continue; if (spots.some(s => Math.hypot(s.x - x, s.y - y) < s.l.clear)) continue;
+    const u = offset(c.site, x, y), g = hs.at(u, near); if (g.coast < 45 || g.field > 0.05) continue; const h0 = g.h - 2.5, cap = keepOut(near, u, g.h); if (cap < 6) continue; if (spots.some(s => hyp(s.x - x, s.y - y) < s.l.clear)) continue;
     const tower = r() < st.towers * (0.25 + core * 2.6), n = tower ? 1 : core > 0.4 ? 1 : dist > 0.6 ? 4 : 2;
     for (let k = 0; k < n; k++) {
       const q = n === 1 ? [0, 0] : n === 2 ? [k ? 17 : -17, 0] : [k & 1 ? 17 : -17, k & 2 ? 17 : -17], ox = q[0] * cs - q[1] * sn, oy = q[0] * sn + q[1] * cs;

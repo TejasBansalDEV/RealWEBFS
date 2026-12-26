@@ -1,5 +1,5 @@
 /** Loads and unpacks world.bin (built by tools/build_world.py). */
-import { SCALE, type Site, type V3, latOf, lonOf, local, siteAt, distance, VSCALE, clamp } from '../geo';
+import { SCALE, type Site, type V3, latOf, lonOf, local, siteAt, distance, VSCALE, clamp, hyp } from '../geo';
 
 export interface Runway { x1: number; y1: number; x2: number; y2: number; w: number; a: string; b: string; len: number; ux: number; uy: number }
 export interface Airport { i: number; code: string; name: string; city: string; country: number; lat: number; lon: number; elev: number; rw: Runway[]; rad: number; site: Site }
@@ -54,8 +54,8 @@ export class WorldData {
     this.w = m.w; this.h = m.h; this.ch = m.chunk; this.cols = m.w / m.chunk; this.sdfStep = m.sdfStep; this.palette = m.palette;
     this.countries = m.countries.map((c: string[]) => ({ name: c[0], iso: c[1], cont: c[2], sub: c[3] }));
     this.airports = m.airports.map((a: any[], i: number): Airport => {
-      const rw = a[7].map((r: any[]): Runway => { const len = Math.hypot(r[2] - r[0], r[3] - r[1]); return { x1: r[0], y1: r[1], x2: r[2], y2: r[3], w: r[4], a: r[5], b: r[6], len, ux: (r[2] - r[0]) / len, uy: (r[3] - r[1]) / len }; });
-      return { i, code: a[0], name: a[1], city: ALIAS[a[0]] ?? (a[2] || a[1]), country: a[3], lat: a[4], lon: a[5], elev: Math.max(3, a[6] * 0.3048 * VSCALE + 2), rw, rad: Math.max(...rw.flatMap((r: Runway) => [Math.hypot(r.x1, r.y1), Math.hypot(r.x2, r.y2)])), site: siteAt(a[4], a[5]) };
+      const rw = a[7].map((r: any[]): Runway => { const len = hyp(r[2] - r[0], r[3] - r[1]); return { x1: r[0], y1: r[1], x2: r[2], y2: r[3], w: r[4], a: r[5], b: r[6], len, ux: (r[2] - r[0]) / len, uy: (r[3] - r[1]) / len }; });
+      return { i, code: a[0], name: a[1], city: ALIAS[a[0]] ?? (a[2] || a[1]), country: a[3], lat: a[4], lon: a[5], elev: Math.max(3, a[6] * 0.3048 * VSCALE + 2), rw, rad: Math.max(...rw.flatMap((r: Runway) => [hyp(r.x1, r.y1), hyp(r.x2, r.y2)])), site: siteAt(a[4], a[5]) };
     });
     this.cities = m.cities.map((c: any[], i: number): City => ({ i, name: c[0], lat: c[1], lon: c[2], r: c[3], pop: c[4], country: c[5], capital: !!c[6], site: siteAt(c[1], c[2]) }));
     for (const a of this.airports) { this.byCode.set(a.code, a); push(this.aGrid, key(a.lat, a.lon), a); }

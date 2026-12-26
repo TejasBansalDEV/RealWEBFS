@@ -3,7 +3,7 @@
  * the aircraft. Every triangle has one flat colour.
  */
 import { BufferAttribute, BufferGeometry, Group, type InstancedMesh, Mesh, MeshLambertMaterial, Sphere, Vector3 } from 'three';
-import { type Frame, type Site, type V3, R, VSCALE, clamp, dot, hash, latOf, lonOf, local, noise, norm, offset, place, site, smooth, distance } from '../geo';
+import { type Frame, type Site, type V3, R, VSCALE, clamp, dot, hash, latOf, lonOf, local, noise, norm, offset, place, site, smooth, distance, hyp } from '../geo';
 import { atmos } from './light';
 import type { Heights } from './height';
 import type { Airport } from './data';
@@ -23,9 +23,12 @@ const sizeAt = (l: number) => (Math.PI / 2) * R / (1 << l);
 
 interface Tile { f: number; l: number; i: number; j: number; s: Site; size: number; mesh: Mesh | null; empty: boolean; low: number; high: number; seen: number; kids: Tile[] | null; water: boolean; dist: number }
 
+/** Scratch space shared by every tile that gets built */
+const WORK = Array.from({ length: 7 }, () => new Float64Array((N + 1) * (N + 1)));
+
 export class Terrain {
   group = new Group(); view = 60000; private roots: Tile[] = []; private tick = 0; private live = new Set<Tile>(); pending = 0; quality = 1.5;
-  readonly mat: MeshLambertMaterial; private spare: BufferGeometry[] = []; tris = 0;
+  readonly mat: MeshLambertMaterial; private spare: BufferGeometry[] = []; private ways: Airport[] = []; tris = 0;
   constructor(private hs: Heights) {
     for (let f = 0; f < 6; f++) this.roots.push(this.tile(f, 0, 0, 0));
     this.mat = atmos(new MeshLambertMaterial({ vertexColors: true, flatShading: true }), {
@@ -79,7 +82,7 @@ export class Terrain {
     this.tick++; this.pending = 0; this.tris = 0;
     const show: Tile[] = [], missing: Tile[] = [], up = Math.max(0, alt);
     const visit = (t: Tile): boolean => { // true when this area is covered by something on screen
-      const d = Math.hypot(Math.max(0, distance(t.s.u, fr.u) - t.size * 0.62), up * 0.8);
+      const d = hyp(Math.max(0, distance(t.s.u, fr.u) - t.size * 0.62), up * 0.8);
       t.dist = d; if (d > this.view) return true;
       t.seen = this.tick;
       const split = t.l < MAXL && (t.l < 5 || d < t.size * this.quality);
@@ -96,6 +99,10 @@ export class Terrain {
     };
     for (const r of this.roots) visit(r);
     missing.sort((a, b) => a.dist - b.dist);
+    // hand back what is out of sight, so its memory can be used again right away
+    for (const t of this.live) {
+      if (this.tick - t.seen > 240 || this.tick - t.seen > 1 && distance(t.s.u, fr.u) > this.view * 1.35 + t.size * 2) { if (!t.mesh) continue; this.group.remove(t.mesh); for (const k of t.mesh.children as InstancedMesh[]) { if (k.isInstancedMesh) k.dispose(); else k.geometry.dispose(); } this.spare.length < 80 ? this.spare.push(t.mesh.geometry) : t.mesh.geometry.dispose(); t.mesh = null; this.live.delete(t); }
+    }
     const t0 = performance.now();
     for (const t of missing) {
       if (performance.now() - t0 > budget) break;
@@ -103,13 +110,9 @@ export class Terrain {
       this.build(t);
     }
     this.pending += missing.filter(t => !t.mesh).length;
-    const on = new Set(show);
-    for (const t of this.live) if (t.mesh) {
-      t.mesh.visible = on.has(t);
-      if (this.tick - t.seen > 240) { this.group.remove(t.mesh); for (const k of t.mesh.children as InstancedMesh[]) { if (k.isInstancedMesh) k.dispose(); else k.geometry.dispose(); } this.spare.length < 24 ? this.spare.push(t.mesh.geometry) : t.mesh.geometry.dispose(); t.mesh = null; this.live.delete(t); }
-    }
+    const on = new Set(show); for (const t of this.live) if (t.mesh) t.mesh.visible = on.has(t);
     for (const t of show) { place(fr, t.s, t.mesh!.matrix); t.mesh!.matrixWorldNeedsUpdate = true; this.tris += N * N * 2; }
-    if (this.tick % 600 === 0) for (const r of this.roots) this.prune(r);
+    if (this.tick % 300 === 0) for (const r of this.roots) this.prune(r);
   }
   private prune(t: Tile): boolean { // drop branches we have flown away from
     if (t.kids && t.kids.map(k => this.prune(k)).every(x => x)) t.kids = null;
@@ -119,16 +122,16 @@ export class Terrain {
   private build(t: Tile) {
     const { hs } = this, W = N + 1, k = 2 / (1 << t.l), cell = t.size / N;
     const near = hs.shapers(t.s.u, t.size * 0.75), towns = hs.towns(t.s.u, t.size * 0.75);
-    const X = new Float64Array(W * W), Y = new Float64Array(W * W), Z = new Float64Array(W * W), C = new Float64Array(W * W), RL = new Float64Array(W * W), FD = new Float64Array(W * W), UR = new Float64Array(W * W);
-    const u: V3[] = new Array(W * W); const p: [number, number] = [0, 0]; let low = 1e9, high = -1e9;
+    const [X, Y, Z, C, RL, FD, UR] = WORK; this.ways = near.filter(a => distance(a.site.u, t.s.u) < t.size + a.rad + 3000);
+    const p: [number, number] = [0, 0]; let low = 1e9, high = -1e9;
     for (let j = 0, n = 0; j < W; j++) for (let i = 0; i < W; i++, n++) {
       let q = onCube(t.f, -1 + (t.i + i / N) * k, -1 + (t.j + j / N) * k), g = hs.at(q, near, towns);
       if (Math.abs(g.coast) < cell * 0.46 && g.field < 0.01) { // slide onto the shoreline so coasts are crisp
         const c0 = g.coast, st = site(q), e = cell * 0.3;
-        const gx = hs.at(offset(st, e, 0), near).coast - c0, gy = hs.at(offset(st, 0, e), near).coast - c0, gl = Math.hypot(gx, gy);
+        const gx = hs.at(offset(st, e, 0), near).coast - c0, gy = hs.at(offset(st, 0, e), near).coast - c0, gl = hyp(gx, gy);
         if (gl > e * 0.2) { const m = clamp(c0 / (gl / e), -cell * 0.46, cell * 0.46); q = offset(st, -gx / gl * m, -gy / gl * m); g = hs.at(q, near, towns); if (Math.abs(g.coast) < cell * 0.12) { g.h = Math.min(g.h, hs.d.s.low * VSCALE + 0.4); g.coast = 0; } }
       }
-      u[n] = q; local(t.s, q, p); X[n] = p[0]; Y[n] = g.h; Z[n] = -p[1]; C[n] = g.coast; RL[n] = g.real; FD[n] = g.field; UR[n] = g.urban;
+      local(t.s, q, p); X[n] = p[0]; Y[n] = g.h; Z[n] = -p[1]; C[n] = g.coast; RL[n] = g.real; FD[n] = g.field; UR[n] = g.urban;
       if (g.h < low) low = g.h; if (g.h > high) high = g.h;
     }
     const tris = N * N * 2 + N * 8, geo = this.spare.pop() ?? this.blank(tris);
@@ -139,8 +142,8 @@ export class Terrain {
     const tri = (a: number, b: number, c: number, seed: number) => {
       const cx = (X[a] + X[b] + X[c]) / 3, cz = (Z[a] + Z[b] + Z[c]) / 3;
       const ax = X[b] - X[a], ay = Y[b] - Y[a], az = Z[b] - Z[a], bx = X[c] - X[a], by = Y[c] - Y[a], bz = Z[c] - Z[a];
-      const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, steep = 1 - Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1);
-      this.paint(rgb, offset(t.s, cx, -cz), (C[a] + C[b] + C[c]) / 3, (RL[a] + RL[b] + RL[c]) / 3, steep, Math.max(FD[a], FD[b], FD[c]), (UR[a] + UR[b] + UR[c]) / 3, seed, cell, lat, near);
+      const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, steep = 1 - Math.abs(ny) / (hyp(nx, ny, nz) || 1);
+      this.paint(rgb, offset(t.s, cx, -cz), (C[a] + C[b] + C[c]) / 3, (RL[a] + RL[b] + RL[c]) / 3, steep, Math.max(FD[a], FD[b], FD[c]), (UR[a] + UR[b] + UR[c]) / 3, seed, cell, lat);
       const gw = this.grow; if (t.l === MAXL && (gw.tree > 0.05 || gw.farm > 0.05)) spots.push({ a: [X[a], Y[a], Z[a]], b: [X[b], Y[b], Z[b]], c: [X[c], Y[c], Z[c]], tree: gw.tree, farm: gw.farm, real: RL[a] });
       for (const n of [a, b, c]) { P[v * 3] = X[n]; P[v * 3 + 1] = Y[n]; P[v * 3 + 2] = Z[n]; A[v * 4] = rgb[0]; A[v * 4 + 1] = rgb[1]; A[v * 4 + 2] = rgb[2]; A[v * 4 + 3] = rgb[3]; v++; }
     };
@@ -151,15 +154,13 @@ export class Terrain {
     }
     // skirts hide the cracks between tiles of different detail
     const dropBy = cell * 0.35 + 12, edge = (a: number, b: number, src: number) => {
-      const r = [A[src * 4], A[src * 4 + 1], A[src * 4 + 2], A[src * 4 + 3]];
-      const q = [[a, 0], [b, 0], [b, 1], [a, 0], [b, 1], [a, 1]];
-      for (const [n, s] of q) { P[v * 3] = X[n]; P[v * 3 + 1] = Y[n] - s * dropBy; P[v * 3 + 2] = Z[n]; A[v * 4] = r[0]; A[v * 4 + 1] = r[1]; A[v * 4 + 2] = r[2]; A[v * 4 + 3] = r[3]; v++; }
+      for (let e = 0; e < 6; e++) { const n = e === 0 || e === 3 || e === 5 ? a : b, s = e === 2 || e > 3 ? 1 : 0; P[v * 3] = X[n]; P[v * 3 + 1] = Y[n] - s * dropBy; P[v * 3 + 2] = Z[n]; for (let k = 0; k < 4; k++) A[v * 4 + k] = A[src * 4 + k]; v++; }
     };
     for (let i = 0; i < N; i++) {
       edge(i + 1, i, i * 6); edge((N * W) + i, N * W + i + 1, ((N - 1) * N + i) * 6);
       edge(i * W, (i + 1) * W, i * N * 6); edge((i + 1) * W + N, i * W + N, (i * N + N - 1) * 6);
     }
-    pos.needsUpdate = true; col.needsUpdate = true; geo.boundingSphere = new Sphere(new Vector3(0, (low + high) / 2, 0), Math.hypot(t.size * 0.86, (high - low) / 2 + dropBy));
+    pos.needsUpdate = true; col.needsUpdate = true; geo.boundingSphere = new Sphere(new Vector3(0, (low + high) / 2, 0), hyp(t.size * 0.86, (high - low) / 2 + dropBy));
     t.low = low; t.high = high;
     const m = new Mesh(geo, this.mat); m.matrixAutoUpdate = false; m.receiveShadow = t.l >= 7; m.visible = false;
     if (rivers.length) m.add(...rivers);
@@ -176,7 +177,7 @@ export class Terrain {
     for (const [l, i] of this.hs.d.riversNear(t.s.u, half)) {
       const a = local(t.s, fromLL(l.pts[i + 1], l.pts[i]), p), ax = a[0], ay = a[1], b = local(t.s, fromLL(l.pts[i + 3], l.pts[i + 2]), p), bx = b[0], by = b[1];
       if (Math.max(ax, bx) < -half || Math.min(ax, bx) > half || Math.max(ay, by) < -half || Math.min(ay, by) > half) continue;
-      const len = Math.hypot(bx - ax, by - ay); if (len < 1 || len > 60000) continue;
+      const len = hyp(bx - ax, by - ay); if (len < 1 || len > 60000) continue;
       const w = clamp(120 - l.rank * 9, 42, 120) * 0.5, nx = -(by - ay) / len, ny = (bx - ax) / len, n = Math.max(1, Math.ceil(len / 45));
       let prev: number[] | null = null;
       for (let s = 0; s <= n; s++) {
@@ -205,7 +206,7 @@ export class Terrain {
 
   /** What could grow on the triangle just painted */
   private grow = { tree: 0, farm: 0 }; trees = 1;
-  private paint(o: number[], u: V3, coast: number, real: number, steep: number, field: number, urban: number, seed: number, cell: number, lat: number, near: Airport[]) {
+  private paint(o: number[], u: V3, coast: number, real: number, steep: number, field: number, urban: number, seed: number, cell: number, lat: number) {
     const r1 = seed % 1, r2 = (seed * 17.31) % 1, gw = this.grow; gw.tree = gw.farm = 0;
     if (coast <= 0) { // sea: turquoise shallows to deep blue
       const d = smooth(0, 2600, -coast + noise(u, 1500) * 500), warm = clamp(1 - Math.abs(lat) / 48, 0, 1), v = 0.95 + r1 * 0.1;
@@ -228,13 +229,14 @@ export class Terrain {
     }
     o[3] = 255;
     if (urban > 0.12) { const k = Math.min(0.86, urban * 1.1), q = 0.9 + r2 * 0.2; r += (172 * q - r) * k; g += (165 * q - g) * k; b += (152 * q - b) * k; o[3] = 200 - urban * 118; }
-    if (coast > 130 && steep < 0.2 && field < 0.12 && urban < 0.2 && real < snow - 200 && c.snow < 0.5 && !near.some(a => inWay(a, u))) { gw.tree = c.tree * (1 - rock * 0.6); gw.farm = Math.max(c.farm, c.tree * 0.2, 0.06); }
+    if (coast > 130 && steep < 0.2 && field < 0.12 && urban < 0.2 && real < snow - 200 && c.snow < 0.5 && !this.ways.some(a => inWay(a, u))) { gw.tree = c.tree * (1 - rock * 0.6); gw.farm = Math.max(c.farm, c.tree * 0.2, 0.06); }
     o[0] = clamp(r, 0, 255); o[1] = clamp(g, 0, 255); o[2] = clamp(b, 0, 255);
   }
   dispose() { for (const t of this.live) t.mesh?.geometry.dispose(); }
 }
 /** Keeps trees out of the approach lights */
-const inWay = (a: Airport, u: V3) => { const [x, y] = local(a.site, u); return a.rw.some(r => { const s = (x - r.x1) * r.ux + (y - r.y1) * r.uy, t = -(x - r.x1) * r.uy + (y - r.y1) * r.ux; return s > -1500 && s < r.len + 1500 && Math.abs(t) < 420; }); };
+const way: [number, number] = [0, 0];
+function inWay(a: Airport, u: V3) { local(a.site, u, way); const x = way[0], y = way[1]; for (const r of a.rw) { const s = (x - r.x1) * r.ux + (y - r.y1) * r.uy, t = -(x - r.x1) * r.uy + (y - r.y1) * r.ux; if (s > -1500 && s < r.len + 1500 && Math.abs(t) < 420) return true; } return false; }
 const fromLL = (lat: number, lon: number): V3 => { const a = lat / 57.29578, o = lon / 57.29578, c = Math.cos(a); return [c * Math.cos(o), c * Math.sin(o), Math.sin(a)]; };
 const FIELDS = [[176, 188, 98], [122, 164, 84], [212, 194, 118], [146, 178, 92], [104, 146, 78], [194, 168, 110]];
 

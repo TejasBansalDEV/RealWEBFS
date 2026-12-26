@@ -264,7 +264,7 @@ export class Aircraft {
     else if (Math.abs(c.roll) > 0.03) {
       p = c.roll * s.roll;
       if (!fighter) { const room = lim - Math.sign(p) * bank; p = Math.sign(p) * Math.min(Math.abs(p), Math.max(-0.3, room * 2.2)); }
-    } else p = Math.abs(bank) < 0.11 ? -bank * 0.9 : !fighter && Math.abs(bank) > 0.6 ? -Math.sign(bank) * 0.12 : 0;
+    } else p = Math.abs(bank) < 0.11 ? -bank * 0.9 : fighter ? 0 : -Math.sign(bank) * (Math.abs(bank) > 0.6 ? 0.2 : 0.13); // let go and the wings come level
     const cb = Math.cos(bank), turn = Math.abs(cb) > 0.35 ? clamp(G / vv * Math.sin(bank) * Math.sin(bank) / Math.max(0.35, cb), 0, 0.5) : 0;
     const top = Math.min(fighter ? 0.75 : 0.16, (s.g - 1) * G / vv);
     const path = this.path;

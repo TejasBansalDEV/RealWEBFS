@@ -1,5 +1,5 @@
 /** Terrain height at any point, with airports levelled into it. */
-import { type V3, VSCALE, local, noise, smooth, lerp, clamp, distance } from '../geo';
+import { type V3, VSCALE, local, noise, smooth, lerp, clamp, distance, hyp } from '../geo';
 import type { Airport, City, WorldData } from './data';
 
 export interface Ground { h: number; coast: number; real: number; field: number; urban: number }
@@ -35,7 +35,7 @@ export class Heights {
       for (const r of a.rw) {
         const s1 = (x - r.x1) * r.ux + (y - r.y1) * r.uy, t = Math.abs(-(x - r.x1) * r.uy + (y - r.y1) * r.ux);
         const o = Math.max(0, -s1, s1 - r.len);
-        dist = Math.min(dist, Math.hypot(o, t));
+        dist = Math.min(dist, hyp(o, t));
         // nothing may stick up into the approach path
         cap = Math.min(cap, a.elev + 2 + Math.max(0, o - 500) * 0.026 + Math.max(0, o - 5600) * 0.42 + Math.max(0, t - 340) * 0.24);
       }

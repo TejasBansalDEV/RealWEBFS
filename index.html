@@ -11,7 +11,7 @@
 </head>
 <body>
 <canvas id="view" aria-label="Flight view"></canvas>
-<div id="tags" aria-hidden="true"></div>
+<div id="tags"><div id="mates"></div></div>
 
 <div id="hud" hidden>
   <canvas id="hdg"></canvas>
@@ -21,6 +21,7 @@
   <div id="warn" role="status"></div>
   <div id="toast" role="status"></div>
   <div id="coach"></div>
+  <button id="crew" hidden aria-label="Pilots in your room"></button>
   <button id="mapBtn" aria-label="Open the world map"><canvas id="mini"></canvas><span id="where"></span></button>
   <div id="yoke" aria-label="Yoke. Drag to fly."><svg viewBox="-100 -80 200 160"><g id="yokeG"></g></svg></div>
   <div id="quad">
@@ -54,18 +55,21 @@
     <fieldset id="fSky"><legend>Weather</legend></fieldset>
     <label id="clock">Time of day <output></output><input type="range" id="hour" min="0" max="23.75" step="0.25"></label>
     <button id="go" type="button">Take off</button>
+    <button id="with" type="button">Fly with friends</button>
   </div>
 </main>
 
 <section id="globe" hidden>
   <div id="gPanel"><h2 id="gTitle"></h2><input type="search" id="gFind" placeholder="City, airport or code" aria-label="Find an airport" autocomplete="off" spellcheck="false"><div id="gList"></div></div>
-  <div id="gCard" hidden><div><b></b><span></span></div><button id="gOk"></button></div>
+  <div id="gCard" hidden><div><b></b><span></span></div><div id="gSize" hidden></div><button id="gOk"></button></div>
+  <div id="gTags"></div>
   <button id="gBack">Back</button>
 </section>
 
 <section id="report" class="sheet" hidden></section>
 <section id="pause" class="sheet" hidden></section>
 <section id="keys" class="sheet" hidden></section>
+<section id="room" class="sheet" hidden></section>
 <div id="veil"><b>RealWEBFS</b><span id="veilT">Unfolding the map</span><i></i></div>
 <script type="module" src="./src/main.ts"></script>
 </body>

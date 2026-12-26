@@ -12,7 +12,7 @@ const MIX = [[0.34, 0.33, 0.33], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.
 const CUT = 97, T = (1 + Math.sqrt(5)) / 2, ICO = [-1, T, 0, 1, T, 0, -1, -T, 0, 1, -T, 0, 0, -1, T, 0, 1, T, 0, -1, -T, 0, 1, -T, T, 0, -1, T, 0, 1, -T, 0, -1, -T, 0, 1];
 const FACES = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
 export class Globe {
-  scene = new Scene(); cam = new PerspectiveCamera(34, 1, 0.01, 20); private ball = new Group(); private dots!: Points; private route: Mesh | null = null; private pins = new Group(); lat = 22; lon = 78; dist = 3.4; private to: { lat: number; lon: number; dist: number } | null = null; private v = new Vector3(); private px = { value: 1 }; private zoom = { value: 1 };
+  scene = new Scene(); cam = new PerspectiveCamera(34, 1, 0.01, 20); private ball = new Group(); private dots!: Points; private route: Mesh | null = null; private edge: Mesh | null = null; private open: ((a: Airport) => boolean) | null = null; private pins = new Group(); lat = 22; lon = 78; dist = 3.4; private to: { lat: number; lon: number; dist: number } | null = null; private v = new Vector3(); private px = { value: 1 }; private zoom = { value: 1 };
   constructor(private d: WorldData) {
     const look = LOOK(d.palette), G = d.globe, tris = 20 * CUT * CUT, pos = new Float32Array(tris * 9), col = new Uint8Array(tris * 9), g = new BufferGeometry(), t = new Float64Array(9); let i = 0;
     const at = (x: number, y: number, z: number) => { const la = Math.asin(clamp(y, -1, 1)) / DEG, lo = Math.atan2(-z, x) / DEG; return clamp(Math.floor((90 - la) / 180 * G.h), 0, G.h - 1) * G.w + Math.floor((lo + 540) % 360 / 360 * G.w) % G.w; };
@@ -41,6 +41,13 @@ export class Globe {
   look(u: V3, dist = 2.1) { this.to = { lat: clamp(latOf(u), -75, 75), lon: lonOf(u), dist }; }
   drag(dx: number, dy: number) { this.to = null; const k = (this.dist - 1) * 0.055; this.lon = wrap((this.lon - dx * k) * DEG) / DEG; this.lat = clamp(this.lat + dy * k, -84, 84); }
   wheel(d: number) { const t = this.to?.dist ?? this.dist; const n = clamp(1 + (t - 1) * Math.exp(d * 0.0012), 1.16, 4.2); if (this.to) this.to.dist = n; else this.dist = n; }
+  /** Hides airports that are not on offer */
+  only(f: ((a: Airport) => boolean) | null) { this.open = f; const r = this.dots.geometry.getAttribute('rank') as BufferAttribute; this.d.airports.forEach((a, i) => { r.array[i] = !f || f(a) ? this.rank(a) : -9; }); r.needsUpdate = true; }
+  /** Outlines a room's area */
+  ring(pts: V3[]) {
+    if (this.edge) { this.ball.remove(this.edge); this.edge.geometry.dispose(); (this.edge.material as MeshBasicMaterial).dispose(); this.edge = null; } if (!pts.length) return;
+    this.edge = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts.filter((_, i) => i % 2 === 0).map(u => new Vector3(...xyz(u, 1.012))), true), 180, 0.0022, 4, true), new MeshBasicMaterial({ color: 0xffe08a })); this.ball.add(this.edge);
+  }
   /** Draws the chosen route, with an optional aircraft position */
   show(from: V3 | null, to: V3 | null, plane: V3 | null = null) {
     if (this.route) { this.ball.remove(this.route); this.route.geometry.dispose(); this.route = null; } for (const c of [...this.pins.children]) { this.pins.remove(c); (c as Mesh).geometry.dispose(); }
@@ -50,7 +57,7 @@ export class Globe {
   /** Screen position of a place, or null when it is on the far side */
   project(u: V3, w: number, h: number): [number, number] | null { const v = this.v.set(...xyz(u, 1.012)), c = this.cam.position; if (v.x * (c.x - v.x) + v.y * (c.y - v.y) + v.z * (c.z - v.z) < 0.02) return null; v.project(this.cam); return [(v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h]; }
   pick(x: number, y: number, w: number, h: number): Airport | null {
-    let best: Airport | null = null, bd = 15; for (const a of this.d.airports) { const r = this.rank(a); if (r < this.zoom.value - 0.05) continue; const p = this.project(a.site.u, w, h); if (!p) continue; const q = Math.hypot(p[0] - x, p[1] - y) - r * 3; if (q < bd) { bd = q; best = a; } } return best;
+    let best: Airport | null = null, bd = 15; for (const a of this.d.airports) { if (this.open && !this.open(a)) continue; const r = this.rank(a); if (r < this.zoom.value - 0.05) continue; const p = this.project(a.site.u, w, h); if (!p) continue; const q = Math.hypot(p[0] - x, p[1] - y) - r * 3; if (q < bd) { bd = q; best = a; } } return best;
   }
   render(gl: WebGLRenderer, w: number, h: number, dt: number, shift: number) {
     if (this.to) { const k = 1 - Math.exp(-dt * 4.5); this.lat = lerp(this.lat, this.to.lat, k); this.lon += wrap((this.to.lon - this.lon) * DEG) / DEG * k; this.dist = lerp(this.dist, this.to.dist, k); if (Math.abs(this.dist - this.to.dist) < 0.002 && Math.abs(this.lat - this.to.lat) < 0.05) this.to = null; }

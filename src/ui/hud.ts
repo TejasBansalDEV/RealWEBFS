@@ -32,7 +32,7 @@ export class Hud {
   coach(text: string) { const c = $('coach'); if (c.dataset.t === text) return; c.dataset.t = text; c.textContent = ''; for (const p of text.split(/(\[[^\]]+\])/)) if (p.startsWith('[')) { const k = document.createElement('kbd'); k.textContent = p.slice(1, -1); c.append(k); } else c.append(p); }
   warn(text: string, soft = false) { const w = $('warn'); if (w.textContent !== text) w.textContent = text; w.classList.toggle('soft', soft); }
 
-  update(ac: Aircraft, dt: number, o: { seat: boolean; target: Approach | null; from: Airport; left: number; total: number; secs: number; ap: boolean; warp: number; cam: string; braking: boolean; night: number }) {
+  update(ac: Aircraft, dt: number, o: { seat: boolean; target: Approach | null; from: Airport; left: number; total: number; secs: number; ap: boolean; warp: number; cam: string; braking: boolean; night: number; dots: { u: Frame['u']; colour: string }[]; ring: Frame['u'][] }) {
     const small = narrow(); this.tapes(ac, small, o); this.yoke(ac, dt);
     this.slow -= dt; if (this.slow > 0) return; this.slow = 0.1; const s = ac.spec, c = ac.c; $('yoke').style.opacity = o.seat && !small ? '0' : '1';
     const set = (id: string, f: number) => { ($(id).querySelector('.knob') as HTMLElement).style.top = `calc(26px + (100% - 64px) * ${f.toFixed(3)})`; };
@@ -79,7 +79,7 @@ export class Hud {
   }
 
   // ------------------------------------------------------------ mini-map
-  private map(ac: Aircraft, o: { target: Approach | null }) {
+  private map(ac: Aircraft, o: { target: Approach | null; dots: { u: Frame['u']; colour: string }[]; ring: Frame['u'][] }) {
     const S = 172, C = S / 2, range = ac.agl < 500 ? 7500 : ac.agl < 1500 ? 17000 : 34000, g = this.mini.begin(S, S), f = ac.frame, n = this.relief.width, tw = f.twist;
     const moved = local(f, this.rAt); if (this.rRange !== range || Math.hypot(moved[0], moved[1]) > range * 0.09) this.shade(ac, range);
     const k = C / range, o2 = local(f, this.rAt), at = (x: number, y: number): [number, number] => { const c = Math.cos(tw), s = Math.sin(tw); return [C + (x * c + y * s) * k, C - (-x * s + y * c) * k]; };
@@ -87,6 +87,9 @@ export class Hud {
     g.lineCap = 'round'; if (o.target) { const l = local(f, o.target.airport.site.u), e = at(l[0], l[1]); g.strokeStyle = '#ff6a3d'; g.lineWidth = 2.5; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(C, C); g.lineTo(e[0], e[1]); g.stroke(); g.setLineDash([]); }
     g.fillStyle = '#fff'; for (const c of this.d.citiesNear(f.u, range)) { const l = local(f, c.site.u), e = at(l[0], l[1]); g.fillStyle = '#fff8'; g.beginPath(); g.arc(e[0], e[1], Math.max(2, c.r * k * 0.8), 0, 7); g.fill(); }
     for (const a of this.d.airportsNear(f.u, range * 1.05)) { const l = local(f, a.site.u); g.strokeStyle = a === o.target?.airport ? '#ff6a3d' : '#14303f'; g.lineWidth = 3; for (const r of a.rw) { const p1 = at(l[0] + r.x1, l[1] + r.y1), p2 = at(l[0] + r.x2, l[1] + r.y2); const m = Math.max(1, 9 / Math.hypot(p2[0] - p1[0], p2[1] - p1[1])), cx = (p1[0] + p2[0]) / 2, cy = (p1[1] + p2[1]) / 2; g.beginPath(); g.moveTo(cx + (p1[0] - cx) * m, cy + (p1[1] - cy) * m); g.lineTo(cx + (p2[0] - cx) * m, cy + (p2[1] - cy) * m); g.stroke(); } }
+    // a room's edge, and friends; those further away sit on the rim
+    if (o.ring.length) { g.strokeStyle = '#ffe08a'; g.lineWidth = 3; g.beginPath(); let on = false; for (let i = 0; i <= o.ring.length; i++) { const l = local(f, o.ring[i % o.ring.length]); if (Math.hypot(l[0], l[1]) > range * 1.6) { on = false; continue; } const e = at(l[0], l[1]); if (on) g.lineTo(e[0], e[1]); else g.moveTo(e[0], e[1]); on = true; } g.stroke(); }
+    for (const d of o.dots) { const l = local(f, d.u), e = at(l[0], l[1]), dx = e[0] - C, dy = e[1] - C, h = Math.hypot(dx, dy), out = h > C - 9, s = out ? (C - 9) / h : 1; g.fillStyle = d.colour; g.strokeStyle = '#14303f'; g.lineWidth = 2; g.beginPath(); g.arc(C + dx * s, C + dy * s, out ? 4 : 5.5, 0, 7); g.fill(); g.stroke(); }
     g.restore(); g.strokeStyle = '#fffdf8'; g.lineWidth = 3; g.beginPath(); g.arc(C, C, C - 2, 0, 7); g.stroke(); g.fillStyle = '#fffdf8'; g.font = `700 13px ${MONO}`; g.textAlign = 'center'; g.fillText('N', C, 17);
     g.translate(C, C); g.rotate(ac.trueHeading); g.fillStyle = '#fffdf8'; g.strokeStyle = '#14303f'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -11); g.lineTo(2.5, -3); g.lineTo(11, 3); g.lineTo(11, 6); g.lineTo(2.5, 4); g.lineTo(2, 9); g.lineTo(5, 12); g.lineTo(-5, 12); g.lineTo(-2, 9); g.lineTo(-2.5, 4); g.lineTo(-11, 6); g.lineTo(-11, 3); g.lineTo(-2.5, -3); g.closePath(); g.stroke(); g.fill(); g.setTransform(1, 0, 0, 1, 0, 0);
   }

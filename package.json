@@ -14,7 +14,8 @@
   "dependencies": {
     "@fontsource/b612": "^6.0.0",
     "@fontsource/b612-mono": "^6.0.0",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "trystero": "^0.27.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -14,14 +14,19 @@ const spot = (p: Approach, along: number): V3 => offset(p.airport.site, p.x + p.
 /** Runway direction as seen from a frame at u */
 function courseAt(p: Approach, along: number) { const f = new Frame(spot(p, along)), q = local(f, spot(p, along + 800)); return { u: f.u, h: Math.atan2(q[0], q[1]) }; }
 
-export function lineUp(ac: Aircraft, p: Approach) {
-  const { u, h } = courseAt(p, ac.spec.L * 0.5 + 45); ac.put(u, p.airport.elev + ac.settle(), h, 0, 0, ac.restPitch()); ac.balance(ac.spec.vr * 1.6);
+export function lineUp(ac: Aircraft, p: Approach, along = 0) {
+  const { u, h } = courseAt(p, ac.spec.L * 0.5 + 45 + along); ac.put(u, p.airport.elev + ac.settle(), h, 0, 0, ac.restPitch()); ac.balance(ac.spec.vr * 1.6);
 }
 /** Already flying, on the glidepath, ready to land */
 export function onFinal(ac: Aircraft, p: Approach, before: number) {
   const s = ac.spec, { u, h } = courseAt(p, -before), v = s.vapp * 1.12;
   ac.c.flap = Math.max(1, s.landFlap - 1); ac.flap = ac.c.flap / (s.flaps.length - 1); ac.alt = p.airport.elev + ac.standing() + (before + AIM) * GLIDE; const tilt = ac.balance(v) - GLIDE;
   ac.put(u, ac.alt, h, v, -GLIDE, tilt); ac.c.gear = true; ac.gear = 1; ac.c.throttle = 0.4; ac.n.fill(0.55); ac.c.parking = false;
+}
+/** In the air just behind and to the right of someone, going the same way */
+export function alongside(ac: Aircraft, m: { u: V3; y: number; heading: number; speed: number }) {
+  const s = ac.spec, h = m.heading, out = s.b * 0.5 + 42, back = s.L * 0.5 + 38, u = offset(new Frame(m.u), Math.cos(h) * out - Math.sin(h) * back, -Math.sin(h) * out - Math.cos(h) * back), v = clamp(m.speed, s.vapp * 1.25, s.cruise);
+  ac.c.flap = 0; ac.flap = 0; ac.alt = clamp(m.y, ac.world.height(u) + 160, s.ceiling * 0.95); const tilt = ac.balance(v); ac.put(u, ac.alt, h, v, 0, tilt); ac.c.gear = !s.retract; ac.gear = s.retract ? 0 : 1; ac.c.throttle = 0.6; ac.n.fill(0.7); ac.c.parking = false;
 }
 export const finalDistance = (s: PlaneSpec) => clamp(s.vapp * 100, 3600, 9500);
 

@@ -6,6 +6,8 @@ import type { Aircraft } from '../sim/flight';
 import { atmos } from '../world/light';
 import { clamp, lerp, smooth } from '../geo';
 
+/** The moving parts of an aircraft: our own, or another player's */
+export type Moves = Pick<Aircraft, 'gear' | 'flap' | 'spoiler' | 'surf' | 'collapsed' | 'squash' | 'steer' | 'spin' | 'n' | 'reverser' | 'droop' | 'burner' | 'load' | 'anyWheel' | 'crashed' | 'agl'>;
 export interface Livery { name: string; body: number; belly: number; tail: number; accent: number; wing: number }
 export const LIVERIES: Livery[] = [
   { name: 'Skipper', body: 0xf6f3ea, belly: 0xe7e2d4, tail: 0xf6f3ea, accent: 0xd8432b, wing: 0xf6f3ea },
@@ -215,7 +217,7 @@ export class PlaneModel {
   // ---------------------------------------------------------- animation
   private t = 0;
   /** ac may be null for a parked display model */
-  pose(ac: Aircraft | null, dt: number, night: number, opt: { gear?: number; flap?: number; n?: number } = {}) {
+  pose(ac: Moves | null, dt: number, night: number, opt: { gear?: number; flap?: number; n?: number } = {}) {
     this.t += dt; const s = this.spec, gear = ac ? ac.gear : opt.gear ?? 1, flap = ac ? ac.flap : opt.flap ?? 0, sp = ac?.spoiler ?? 0, sf = ac?.surf ?? { pitch: 0, roll: 0, yaw: 0 };
     const fk = Math.min(s.flaps.length - 1, flap * (s.flaps.length - 1)), i0 = Math.floor(fk), deg = lerp(s.flaps[i0].deg, s.flaps[Math.min(i0 + 1, s.flaps.length - 1)].deg, fk - i0) / 57.3;
     for (const m of this.moving) {

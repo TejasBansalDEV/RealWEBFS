@@ -1,6 +1,6 @@
 import './ui/style.css';
 import { Color, Group, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer, WebGLRenderTarget, DirectionalLight, HemisphereLight, type Matrix4 } from 'three';
-import { type V3, clamp, distance, latOf, lerp, local, lonOf, offset, place, site, smooth, wrap, Frame } from './geo';
+import { type V3, clamp, distance, latOf, lerp, local, lonOf, offset, place, site, smooth, toVec, wrap, Frame } from './geo';
 import { WorldData, type Airport } from './world/data';
 import { World } from './world/world';
 import { Light, U } from './world/light';
@@ -13,7 +13,9 @@ import { Cockpit } from './planes/cockpit';
 import { Input } from './game/input';
 import { Effects, Gates } from './game/fx';
 import { Sound } from './game/audio';
-import { departure, finalDistance, finish, judge, lineUp, onFinal, windAt, windFor, ROUGH, WIND, type Landing } from './game/route';
+import { alongside, departure, finalDistance, finish, judge, lineUp, onFinal, windAt, windFor, ROUGH, WIND, type Landing } from './game/route';
+import { Party } from './game/party';
+import type { Mate } from './net/mate';
 import { $, Hud, narrow } from './ui/hud';
 import { Globe } from './ui/globe';
 import { Menu, Picker, crashCard, keysCard, load, pauseCard, place as town, reportCard, save, type Settings } from './ui/menu';
@@ -32,11 +34,11 @@ function plain(file: Uint8Array) {
   for (const l of lines) { const b = atob(l); for (let i = 0; i < b.length; i++) out[o++] = b.charCodeAt(i); } return out;
 }
 
-class Game {
+export class Game {
   gl: WebGLRenderer; scene = new Scene(); cam = new PerspectiveCamera(48, 1, 1, 160000); light: Light; data = new WorldData(); world!: World;
-  ac!: Aircraft; ap!: Autopilot; model!: PlaneModel; cockpit: Cockpit | null = null; input = new Input(); fx = new Effects(); gates = new Gates(); sound = new Sound(); hud!: Hud; menu!: Menu; picker!: Picker; globe: Globe | null = null;
+  ac!: Aircraft; ap!: Autopilot; model!: PlaneModel; cockpit: Cockpit | null = null; input = new Input(); fx = new Effects(); gates = new Gates(); sound = new Sound(); hud!: Hud; menu!: Menu; picker!: Picker; globe: Globe | null = null; party!: Party;
   set: Settings = load(); screen: Screen = 'load'; view: View = 'chase'; from!: Airport; to!: Airport; target: Approach | null = null; warp = 1; landing: Landing | null = null; elapsed = 0; total = 1; hour = 17;
-  private last = 0; private acc = 0; private rig = new Quaternion(); private zoom = 1; private orbit = { yaw: 0, pitch: 0, hold: 0 }; private shake = 0; private fly: { x: number; y: number; z: number; far: number } | null = null; private spin = 0.9; private seq = 0; private over = { country: -1, city: '', t: 0 }; private tags: { el: HTMLElement; km: HTMLElement; site: { u: V3; e: V3; n: V3 }; y: number; to: number }[] = []; private tagT = 0; private endT = -1; private once = new Set<string>(); private flash = 0; private ratio = 1; private slowT = 0; private slowN = 0; private apT = 0; private hot: 'from' | 'to' | 'map' = 'to'; private lon0 = 0; private queue: string[] = []; private windDir = 0; private windV = 0; private wasGround = true; private noTouch = 0;
+  private last = 0; private acc = 0; rig = new Quaternion(); private zoom = 1; private orbit = { yaw: 0, pitch: 0, hold: 0 }; private shake = 0; private fly: { x: number; y: number; z: number; far: number } | null = null; private spin = 0.9; private seq = 0; private over = { country: -1, city: '', t: 0 }; private tags: { el: HTMLElement; km: HTMLElement; site: { u: V3; e: V3; n: V3 }; y: number; to: number }[] = []; private tagT = 0; private endT = -1; private once = new Set<string>(); private flash = 0; private ratio = 1; private slowT = 0; private slowN = 0; apT = 0; hot: 'from' | 'to' | 'map' | 'area' = 'to'; lon0 = 0; private queue: string[] = []; private windDir = 0; private windV = 0; private wasGround = true; private noTouch = 0;
   constructor() {
     this.gl = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('view'), antialias: true, powerPreference: 'high-performance', stencil: false }); const g = this.gl; g.toneMapping = NeutralToneMapping; g.shadowMap.enabled = true; g.shadowMap.type = PCFShadowMap; g.autoClear = false; g.setClearColor(0x17384c);
     this.light = new Light(g, this.scene); this.scene.add(this.fx.group, this.gates.group); addEventListener('resize', () => this.size()); this.ratio = this.top(); this.size();
@@ -50,11 +52,11 @@ class Game {
     const size = +(r.headers.get('content-length') ?? 0) || (text ? 5.5e6 : 4.1e6), parts: Uint8Array[] = []; let n = 0; const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; bar(Math.min(0.92, n / size * 0.92)); }
     let all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; } parts.length = 0; if (text) all = plain(all); await this.data.open(all); await document.fonts.load('700 16px "B612 Mono"').catch(() => {});
     const s = this.set; if (!this.data.byCode.has(s.from)) s.from = 'DEL'; if (!this.data.byCode.has(s.to)) s.to = 'BOM';
-    this.world = new World(this.data, this.scene); this.hud = new Hud(this.data); this.wire(); this.quality(); this.queue = SPECS.map(p => p.id); await this.stage(); bar(1); this.show('menu'); $('veil').classList.add('gone'); requestAnimationFrame(t => { this.last = t; this.loop(t); });
+    this.world = new World(this.data, this.scene); this.hud = new Hud(this.data); this.wire(); this.quality(); this.queue = SPECS.map(p => p.id); await this.stage(); bar(1); this.show('menu'); $('veil').classList.add('gone'); requestAnimationFrame(t => { this.last = t; this.loop(t); }); this.party.invited();
   }
   private wire() {
-    const m = this.menu = new Menu(this.data, this.set), s = this.set; m.onPlane = () => void this.stage(); m.onRoute = () => void this.stage(); m.onSky = () => { this.sky(); }; m.onGo = () => void this.start(s.start); m.onGlobe = k => this.openGlobe(k); m.onSound = () => this.sound.mute(!s.sound); this.sound.muted = !s.sound; $('keysBtn').onclick = () => this.keys();
-    const p = this.picker = new Picker(this.data); p.onSelect = a => { this.globe!.look(a.site.u, 1.9); this.drawRoute(a); }; p.onOk = a => this.chosen(a); p.onBack = () => this.closeGlobe();
+    const m = this.menu = new Menu(this.data, this.set), s = this.set; m.onPlane = () => void this.stage(); m.onRoute = () => void this.stage(); m.onSky = () => { this.party.setSky(); this.sky(); }; m.onGo = () => void this.start(s.start); m.onGlobe = k => this.openGlobe(k); m.onSound = () => this.sound.mute(!s.sound); this.sound.muted = !s.sound; $('keysBtn').onclick = () => this.keys();
+    const p = this.picker = new Picker(this.data); p.onSelect = a => { if (this.hot === 'area') this.look3(a); else this.globe!.look(a.site.u, 1.9); this.drawRoute(a); }; p.onOk = a => this.chosen(a); p.onBack = () => this.closeGlobe(); p.onSize = i => { this.party.size = i; }; this.party = new Party(this); p.only = a => this.hot === 'area' || this.party.allows(a);
     this.input.onKey = k => this.key(k); this.input.invert = s.invert;
     this.hud.bind({ throttle: t => { if (!this.ap.on) this.ac.c.throttle = t; }, flap: i => { this.ac.c.flap = i; }, gear: () => this.key('KeyG'), yoke: y => { this.input.touch = y; }, key: (k, down) => { if (k === 'KeyB') this.held = down; else if (down) this.key(k); } }, () => this.ac.spec.flaps.length, () => this.ac.c);
     $('mapBtn').onclick = () => this.openGlobe('map');
@@ -70,50 +72,62 @@ class Game {
   show(s: Screen) { this.screen = s; $('menu').hidden = s !== 'menu'; $('globe').hidden = s !== 'globe'; $('hud').hidden = s !== 'flight'; $('pause').hidden = s !== 'pause'; $('report').hidden = s !== 'report'; $('tags').hidden = s !== 'flight'; this.input.active = s === 'flight'; if (s !== 'flight') { this.sound.quiet(); this.input.clear(); this.held = false; } }
 
   // ------------------------------------------------------------ setting up a flight
-  private spec() { return specById(this.set.plane); }
-  private async veil(text: string, job: () => Promise<void>) { const e = $('veil'); $('veilT').textContent = text; e.classList.remove('gone'); await new Promise(r => setTimeout(r, 180)); await job(); e.classList.add('gone'); }
+  spec() { return specById(this.set.plane); }
+  async veil(text: string, job: () => Promise<void>) { const e = $('veil'); $('veilT').textContent = text; e.classList.remove('gone'); await new Promise(r => setTimeout(r, 180)); await job(); e.classList.add('gone'); }
   /** Builds the scenery around a point before showing it */
   private async settle(u: V3, alt: number) {
     await this.data.want(u, 0.05); const f = new Frame(u); for (let i = 0; i < 400; i++) { this.world.update(f, alt, this.far(alt), 60); if (!this.world.waiting && i > 2) break; await new Promise(r => setTimeout(r, 0)); }
   }
   private far(alt: number) { return clamp(34000 + alt * 19, 34000, this.set.gfx === 'light' ? 60000 : 100000); }
-  private sky() { const s = this.set, wx = s.weather; this.light.weather = wx; this.hour = s.hour; const c = this.world.clouds; c.cover = { clear: 0.2, cloudy: 0.62, hazy: 0.1, storm: 0.8 }[wx]; c.base = (wx === 'storm' ? 620 : wx === 'cloudy' ? 900 : 1100) + (this.world.hs.height(this.ac.frame.u) > 600 ? 1300 : 0); this.fx.raining = wx === 'storm' ? 1 : 0; this.windV = WIND[wx]; }
+  sky() { const s = this.set, wx = s.weather; this.light.weather = wx; this.hour = s.hour; const c = this.world.clouds; c.cover = { clear: 0.2, cloudy: 0.62, hazy: 0.1, storm: 0.8 }[wx]; c.base = (wx === 'storm' ? 620 : wx === 'cloudy' ? 900 : 1100) + (this.world.hs.height(this.ac.frame.u) > 600 ? 1300 : 0); this.fx.raining = wx === 'storm' ? 1 : 0; this.windV = WIND[wx]; }
   /** Parks the chosen aircraft on the departure runway */
   async stage() {
     const n = ++this.seq, s = this.set; this.from = this.data.byCode.get(s.from)!; this.to = this.data.byCode.get(s.to)!; if (this.from === this.to) this.to = this.data.byCode.get(s.from === 'BOM' ? 'DEL' : 'BOM')!;
-    const far = !this.ac || distance(this.ac.frame.u, this.from.site.u) > 9000, p = departure(this.from, this.to.site.u), job = async () => { await this.data.want(this.from.site.u, 0.05); if (n !== this.seq) return; this.make(p.airport.site.u); lineUp(this.ac, p); this.ac.n.fill(0); this.aim(); this.sky(); await this.settle(this.ac.frame.u, this.ac.alt); };
+    const far = !this.ac || distance(this.ac.frame.u, this.from.site.u) > 9000, p = departure(this.from, this.to.site.u), job = async () => { await this.data.want(this.from.site.u, 0.05); if (n !== this.seq) return; this.make(p.airport.site.u); this.park(p); this.ac.n.fill(0); this.aim(); this.sky(); await this.settle(this.ac.frame.u, this.ac.alt); };
     if (far && this.screen !== 'load') await this.veil(`Setting up at ${town(this.from)}`, job); else await job();
   }
+  /** Lines up on the runway, clear of anyone else in the room */
+  private park(p: Approach) { lineUp(this.ac, p, this.party.spot(a => { const x = this.ac.spec.L * 0.5 + 45 + a; return offset(p.airport.site, p.x + p.ux * x, p.y + p.uy * x); }, p.len)); }
+  /** Builds the aircraft's looks, when they have changed */
+  dress() {
+    const sp = this.spec(), tint = this.party.tint(), look = `${sp.id}/${tint?.tail ?? ''}`; if (this.look === look) return; this.look = look; const old = this.model;
+    if (old) { this.scene.remove(old.root); this.light.envUsers = this.light.envUsers.filter(x => x !== old.paint as never && x !== old.glass as never); old.dispose(); } if (old?.spec !== sp) { this.cockpit?.dispose(); this.cockpit = null; } const m = this.model = new PlaneModel(sp, tint ?? undefined); this.light.envUsers.push(m.paint as never, m.glass as never); m.paint.envMap = m.glass.envMap = this.light.env; this.scene.add(m.root);
+  }
+  private look = '';
   private make(u: V3) {
-    const sp = this.spec(); if (this.model?.spec !== sp) { if (this.model) { this.scene.remove(this.model.root); this.light.envUsers.length = 0; this.model.dispose(); } this.cockpit?.dispose(); this.cockpit = null; const m = this.model = new PlaneModel(sp); this.light.envUsers.push(m.paint as never, m.glass as never); m.paint.envMap = m.glass.envMap = this.light.env; this.scene.add(m.root); }
+    this.dress(); const sp = this.spec();
     const ac = this.ac = new Aircraft(sp, this.world.hs, u); ac.assist = this.set.mode === 'easy'; ac.c.flap = sp.takeoffFlap; ac.flap = sp.takeoffFlap / (sp.flaps.length - 1); this.ap = new Autopilot(ac, q => this.world.hs.height(q)); this.landing = null; this.endT = -1; this.warp = 1; this.elapsed = 0; this.once.clear(); this.fx.clear(); this.shake = 0; this.over = { country: -1, city: '', t: 1.5 }; this.fly = null; this.wasGround = true; this.noTouch = 0;
   }
   private aim() { const o = this.ac.anyWheel ? this.from.site.u : this.ac.frame.u; this.target = bestApproach(this.to, o); this.gates.aim(this.target, this.ac.standing(), this.ac.spec.b); this.total = distance(this.ac.frame.u, this.to.site.u); this.lon0 = lonOf(this.ac.frame.u); this.windDir = windFor(this.target, this.from); }
-  async start(how: 'runway' | 'final') {
-    this.sound.start(); this.sound.chime(); const s = this.set, ready = how === 'runway' && this.screen === 'menu' && this.ac.anyWheel;
-    if (!ready) { this.seq++; this.from = this.data.byCode.get(s.from)!; this.to = this.data.byCode.get(s.to)!; const at = how === 'final' ? this.to : this.from, p = how === 'final' ? bestApproach(this.to, this.from.site.u) : departure(this.from, this.to.site.u); await this.veil(how === 'final' ? `Joining the approach to ${town(this.to)}` : `Setting up at ${town(this.from)}`, async () => { await this.data.want(at.site.u, 0.05); this.make(at.site.u); if (how === 'final') { onFinal(this.ac, p, finalDistance(this.ac.spec)); this.wasGround = false; } else { lineUp(this.ac, p); this.ac.n.fill(0); } this.aim(); this.sky(); await this.settle(this.ac.frame.u, this.ac.alt); this.rig.copy(this.ac.q); }); }
-    this.ac.assist = s.mode === 'easy'; this.hud.reset(); this.view = 'chase'; this.zoom = 1; this.orbit = { yaw: 0, pitch: 0, hold: 0 }; this.show('flight'); this.acc = 0; this.last = performance.now(); this.hud.toast(how === 'final' ? `Runway ${this.target!.name}, ${town(this.to)}` : `${town(this.from)} to ${town(this.to)}`, how === 'final' ? 'Follow the gates down' : `${this.ac.spec.name}, cleared for take-off`);
+  async start(how: 'runway' | 'final' | Mate) {
+    this.sound.start(); this.sound.chime(); const s = this.set, mate = typeof how === 'string' ? null : how, ready = how === 'runway' && this.screen === 'menu' && this.ac.anyWheel;
+    if (mate) { const to = this.data.airports[mate.said.to]; if (this.party.allows(to)) { if (s.from === to.code) s.from = s.to; s.to = to.code; } }
+    if (!ready) { this.seq++; this.from = this.data.byCode.get(s.from)!; this.to = this.data.byCode.get(s.to)!; const at = how === 'final' ? this.to : this.from, p = how === 'final' ? bestApproach(this.to, this.from.site.u) : departure(this.from, this.to.site.u); await this.veil(mate ? `Catching up with ${mate.name}` : how === 'final' ? `Joining the approach to ${town(this.to)}` : `Setting up at ${town(this.from)}`, async () => { await this.data.want(mate?.u ?? at.site.u, 0.05); this.make(mate?.u ?? at.site.u); if (mate) { alongside(this.ac, mate); this.wasGround = false; } else if (how === 'final') { onFinal(this.ac, p, finalDistance(this.ac.spec)); this.wasGround = false; } else { this.park(p); this.ac.n.fill(0); } this.aim(); this.sky(); await this.settle(this.ac.frame.u, this.ac.alt); this.rig.copy(this.ac.q); }); }
+    this.ac.assist = s.mode === 'easy'; this.hud.reset(); this.view = 'chase'; this.zoom = 1; this.orbit = { yaw: 0, pitch: 0, hold: 0 }; this.show('flight'); this.acc = 0; this.last = performance.now(); if (mate) alongside(this.ac, mate); this.party.room?.nudge(); if (mate) this.hud.toast(`Beside ${mate.name}`, `On the way to ${town(this.to)}`); else this.hud.toast(how === 'final' ? `Runway ${this.target!.name}, ${town(this.to)}` : `${town(this.from)} to ${town(this.to)}`, how === 'final' ? 'Follow the gates down' : `${this.ac.spec.name}, cleared for take-off`);
   }
-  private pause() { this.show('pause'); pauseCard(this.set, { resume: () => this.show('flight'), again: () => void this.start('runway'), final: () => void this.start('final'), hangar: () => this.hangar(), keys: () => this.keys(), changed: () => this.quality() }); $('pause').querySelector('button')?.focus({ preventScroll: true }); }
+  private pause() { this.show('pause'); pauseCard(this.set, { resume: () => this.show('flight'), again: () => void this.start('runway'), final: () => void this.start('final'), hangar: () => this.hangar(), keys: () => this.keys(), changed: () => this.quality(), room: this.party.room ? 'Room' : 'Fly with friends', friends: () => this.party.sheet() }); $('pause').querySelector('button')?.focus({ preventScroll: true }); }
   private keys() { const k = $('keys'); const from = this.screen; if (from === 'flight') this.pause(); k.hidden = false; keysCard(() => { k.hidden = true; }); k.querySelector('button')!.focus({ preventScroll: true }); k.scrollTop = 0; }
-  private hangar() { this.set.from = this.from.code; this.set.to = this.to.code; this.menu.draw(); this.show('menu'); const s = this.ac; if (s.crashed || !s.anyWheel || distance(s.frame.u, this.from.site.u) > this.from.rad) void this.veil(`Setting up at ${town(this.from)}`, async () => { await this.stage(); }); else void this.stage(); }
+  hangar() { this.set.from = this.from.code; this.set.to = this.to.code; this.menu.draw(); this.show('menu'); const s = this.ac; if (s.crashed || !s.anyWheel || distance(s.frame.u, this.from.site.u) > this.from.rad) void this.veil(`Setting up at ${town(this.from)}`, async () => { await this.stage(); }); else void this.stage(); }
 
   // ------------------------------------------------------------ globe
-  openGlobe(k: 'from' | 'to' | 'map') {
-    if (k !== 'map' && this.screen !== 'menu' || k === 'map' && this.screen !== 'flight') return; this.hot = k; this.globe ??= new Globe(this.data); const cur = k === 'from' ? this.from : this.to; this.show('globe');
+  openGlobe(k: 'from' | 'to' | 'map' | 'area') {
+    if (k !== 'map' && this.screen !== 'menu' || k === 'map' && this.screen !== 'flight') return; this.hot = k; this.globe ??= new Globe(this.data); const cur = k === 'from' || k === 'area' ? this.from : this.to, zone = this.party.area; this.picker.mid = zone?.mid ?? null; this.show('globe'); this.globe.only(k === 'area' || !zone ? null : this.party.allows); this.globe.ring(k === 'area' || !zone ? [] : zone.ring); this.picker.about = k === 'area' ? a => this.party.preview(a) : null; this.picker.size(k === 'area' ? this.party.size : -1);
+    if (k === 'area') { this.picker.open('Where will you all fly?', 'Make a room around', null, cur); this.globe.lat = clamp(latOf(cur.site.u), -70, 70); this.globe.lon = lonOf(cur.site.u) - 14; this.globe.dist = 2.9; this.look3(cur); this.drawRoute(cur); if (!touch) $('gFind').focus(); return; }
     this.picker.open(k === 'from' ? 'Where do you start?' : k === 'to' ? 'Where to?' : 'You are here', k === 'from' ? 'Start in' : 'Fly to', k === 'from' ? this.to : this.from, cur); const u = k === 'map' ? this.ac.frame.u : cur.site.u; this.globe.lat = clamp(latOf(u), -70, 70); this.globe.lon = lonOf(u) - 14; this.globe.dist = 2.9; this.globe.look(u, 2.1); this.drawRoute(cur); if (!touch && k !== 'map') $('gFind').focus();
   }
-  private drawRoute(a: Airport) { const g = this.globe!, k = this.hot; g.show(k === 'from' ? a.site.u : this.from.site.u, k === 'from' ? this.to.site.u : a.site.u, k === 'map' ? this.ac.frame.u : null); }
+  /** Far enough out to see the whole room */
+  private look3(a: Airport) { const i = this.party.size, low = [1.6, 3.4, 7, 0][i]; this.globe!.look(toVec(clamp(a.lat - low, -80, 80), a.lon), [1.42, 1.86, 2.7, 3.3][i]); } // a little south, so the card does not cover the circle
+  private drawRoute(a: Airport) { const g = this.globe!, k = this.hot; if (k === 'area') { g.show(null, a.site.u); return; } g.show(k === 'from' ? a.site.u : this.from.site.u, k === 'from' ? this.to.site.u : a.site.u, k === 'map' ? this.ac.frame.u : null); }
   private closeGlobe() { this.globe?.dispose(); this.globe = null; this.show(this.hot === 'map' ? 'flight' : 'menu'); }
   private chosen(a: Airport) {
-    const k = this.hot, s = this.set; if (k === 'map') { this.to = a; s.to = a.code; save(s); this.aim(); if (this.ap.on) this.ap.engage(a); this.closeGlobe(); this.hud.toast(`New destination: ${town(a)}`); return; }
+    const k = this.hot, s = this.set; if (k === 'area') { this.closeGlobe(); void this.party.make(a); return; } if (k === 'map') { this.to = a; s.to = a.code; save(s); this.aim(); if (this.ap.on) this.ap.engage(a); this.closeGlobe(); this.hud.toast(`New destination: ${town(a)}`); return; }
     if (k === 'from') { if (a === this.to) s.to = s.from; s.from = a.code; } else { if (a === this.from) s.from = s.to; s.to = a.code; } save(s); this.menu.draw(); this.closeGlobe(); void this.stage();
   }
 
   // ------------------------------------------------------------ keys
   key(k: string) {
     if (k === 'KeyU') { this.set.sound = !this.set.sound; save(this.set); this.sound.mute(!this.set.sound); this.menu.draw(); if (this.screen === 'flight') this.hud.toast(this.set.sound ? 'Sound on' : 'Sound off', '', 1.2); return; }
-    if (k === 'Escape') { if (!$('keys').hidden) $('keys').hidden = true; else if (this.screen === 'flight') this.pause(); else if (this.screen === 'pause') this.show('flight'); else if (this.screen === 'globe') this.closeGlobe(); return; }
+    if (k === 'Escape') { if (!$('room').hidden) $('room').hidden = true; else if (!$('keys').hidden) $('keys').hidden = true; else if (this.screen === 'flight') this.pause(); else if (this.screen === 'pause') this.show('flight'); else if (this.screen === 'globe') this.closeGlobe(); return; }
     if (k === 'KeyM' && this.screen === 'globe' && this.hot === 'map' && document.activeElement !== $('gFind')) { this.closeGlobe(); return; } if (this.screen !== 'flight') return; const c = this.ac.c, s = this.ac.spec, say = (t: string, x = '') => this.hud.toast(t, x, 1.4);
     if (k === 'KeyH') this.keys(); else if (k === 'KeyM') this.openGlobe('map');
     else if (k === 'KeyG') { if (!s.retract) say('The gear is fixed on this one'); else if (this.ac.anyWheel) say('Not while the wheels are on the ground'); else { c.gear = !c.gear; this.sound.click(); say(c.gear ? 'Gear coming down' : 'Gear coming up'); } }
@@ -121,7 +135,7 @@ class Game {
     else if (k === 'KeyX' && s.spoilers) { c.spoiler = !c.spoiler; this.sound.click(); } else if (k === 'KeyR' && s.reverse) { if (!this.ac.anyWheel) say('Reverse only works on the ground'); else { c.reverse = !c.reverse; if (c.reverse) c.throttle = 0; this.sound.click(); } }
     else if (k === 'KeyC') { const o = Object.keys(VIEWS) as View[]; this.view = o[(o.indexOf(this.view) + 1) % o.length]; this.orbit = { yaw: 0, pitch: 0, hold: 0 }; this.fly = null; say(VIEWS[this.view]); }
     else if (k === 'KeyP') { if (this.ap.on) { this.ap.disengage(); say('You have control'); } else if (!this.landing) { this.ap.engage(this.to, this.ac.anyWheel ? this.from.site.u : this.ac.frame.u); this.target = this.ap.target; this.gates.aim(this.target, this.ac.standing(), s.b); this.apT = 0; this.hud.toast('Autopilot on', `Flying you to ${town(this.to)}`, 2.4); this.sound.chime(); } }
-    else if (k === 'KeyT') { const top = this.ap.on ? 8 : 4; if (!this.calm()) { this.warp = 1; say('Not this low'); } else { this.warp = this.warp >= top ? 1 : this.warp * 2; say(`Time ${this.warp}×`); } }
+    else if (k === 'KeyT' && this.party.room) say('Time is the same for everyone in a room'); else if (k === 'KeyT') { const top = this.ap.on ? 8 : 4; if (!this.calm()) { this.warp = 1; say('Not this low'); } else { this.warp = this.warp >= top ? 1 : this.warp * 2; say(`Time ${this.warp}×`); } }
     else if (k === 'KeyL') { this.set.gates = this.gates.on = !this.gates.on; save(this.set); say(this.gates.on ? 'Landing gates on' : 'Landing gates off'); } else if (k === 'KeyK') { this.input.mouse = !this.input.mouse; say(this.input.mouse ? 'Mouse is the yoke' : 'Mouse yoke off'); }
   }
   /** High enough, and far enough from landing, for faster time */
@@ -132,21 +146,21 @@ class Game {
   loop = (t: number) => { requestAnimationFrame(this.loop); const dt = clamp((t - this.last) / 1000, 0.001, 0.1); this.last = t; this.frame(dt); };
   frame(dt: number) {
     const ac = this.ac, ex = ac.frame, p0: V3 = [...ex.u]; let gone = 0;
-    if (this.screen === 'globe') { this.gl.clear(); this.globe!.render(this.gl, innerWidth, innerHeight, dt, !narrow() ? -innerWidth * 0.12 : 0); return; }
+    if (this.screen === 'globe') { this.gl.clear(); this.globe!.render(this.gl, innerWidth, innerHeight, dt, !narrow() ? -innerWidth * 0.12 : 0); this.party.globe(); return; }
     const go = this.screen === 'flight' || this.screen === 'report' || this.landing !== null && this.screen !== 'pause'; let dx = 0, dy = 0;
     if (go) { const a: [number, number] = this.sim(dt); dx = a[0]; dy = a[1]; gone = 1; } void p0; void gone;
     this.world.clouds.shift(dx, dy); this.world.wind = this.windDir; const camAlt = ac.alt, view = this.far(camAlt);
     this.world.update(ac.frame, camAlt, view, this.screen === 'flight' ? 5 : 9); if (this.elapsed % 1 < dt) this.data.ready(ac.frame.u, 0.045);
-    const lon = lonOf(ac.frame.u), hr = go ? this.set.hour + this.elapsed * 6 / 3600 + wrap((lon - this.lon0) / 57.2958) * 57.2958 / 15 : this.set.hour; this.hour = (hr + 48) % 24; U.uTime.value += dt;
+    const lon = lonOf(ac.frame.u), hr = this.party.room ? this.party.hour(lon) : go ? this.set.hour + this.elapsed * 6 / 3600 + wrap((lon - this.lon0) / 57.2958) * 57.2958 / 15 : this.set.hour; this.hour = (hr + 48) % 24; U.uTime.value += dt;
     this.light.update(this.hour, latOf(ac.frame.u), ac.frame.twist, camAlt, view); this.lightning(dt); const low = ac.agl < 260; this.light.shadows(0, low ? ac.ground : ac.alt, 0, this.set.gfx === 'light' ? 160 : [70, 110, 170, 260, 400].find(r => r > ac.spec.L * 1.35 + (low ? ac.agl * 1.2 : 0)) ?? 400);
     this.world.clouds.update(ac.alt, this.set.weather === 'storm'); LAMP_PX.value = innerHeight * this.gl.getPixelRatio() * 0.9;
     const m = this.model; m.root.position.set(0, ac.alt, 0); m.root.quaternion.copy(ac.q); m.pose(this.screen === 'menu' ? ac : ac, dt * (this.screen === 'pause' ? 0 : 1), this.light.night); this.camera(dt, dx, dy);
     const tips: [Vector3, Vector3] = [v.clone(), v.clone()]; const cold = ac.alt > 3050 && !ac.spec.prop ? smooth(3050, 3400, ac.alt) * 0.75 : 0; tips.forEach((q, i) => { const e = ac.spec.engines[i ? ac.spec.engines.length - 1 : 0].p, side = i ? 1 : -1; cold ? q.set(e[0], e[1], e[2] + ac.spec.L * 0.12) : q.set(side * ac.spec.b * 0.49, ac.spec.points[2]?.[1] ?? 0, ac.spec.points[2]?.[2] ?? 0); q.applyQuaternion(ac.q); q.y += ac.alt; });
     if (go) this.fx.update(dt, dx, -dy, ac.vel, this.cam, tips, smooth(ac.spec.kind === 'fighter' ? 3.2 : 1.7, ac.spec.kind === 'fighter' ? 6 : 2.3, ac.load) * (ac.anyWheel ? 0 : 1), this.view === 'cockpit' ? 0 : cold, ac.spec.b); else if (this.screen === 'menu') this.fx.update(dt, 0, 0, v.set(0, 0, 0), this.cam, tips, 0, 0, 1);
-    this.gates.update(ac.frame, this.screen === 'flight' && !ac.anyWheel && !this.landing);
+    this.party.frame(dt); this.gates.update(ac.frame, this.screen === 'flight' && !ac.anyWheel && !this.landing);
     const inside = this.view === 'cockpit' && this.screen !== 'menu' && !ac.crashed && !!this.cockpit; m.root.visible = !inside; this.gl.clear(); this.gl.render(this.scene, this.cam);
     if (inside) { this.gl.clearDepth(); this.gl.render(this.cockpit!.scene, this.cockpit!.cam); }
-    if (this.screen === 'flight') { const left = this.left(); this.hud.update(ac, dt, { seat: inside, target: this.target, from: this.from, left, total: this.total, secs: left / Math.max(ac.speed, 25) / this.warp, ap: this.ap.on, warp: this.warp, cam: VIEWS[this.view], braking: this.input.brake > 0 || this.held, night: this.light.night }); this.advise(dt); this.names(dt); this.sound.update(ac, this.view === 'cockpit' || this.view === 'window', dt, this.fx.raining, this.view === 'flyby' ? clamp(120 / this.cam.position.distanceTo(m.root.position), 0.05, 1) : 1); }
+    if (this.screen === 'flight') { const left = this.left(); this.hud.update(ac, dt, { seat: inside, target: this.target, from: this.from, left, total: this.total, secs: left / Math.max(ac.speed, 25) / this.warp, ap: this.ap.on, warp: this.warp, cam: VIEWS[this.view], braking: this.input.brake > 0 || this.held, night: this.light.night, dots: this.party.dots(), ring: this.party.area?.ring ?? [] }); this.advise(dt); this.names(dt); this.sound.update(ac, this.view === 'cockpit' || this.view === 'window', dt, this.fx.raining, this.view === 'flyby' ? clamp(120 / this.cam.position.distanceTo(m.root.position), 0.05, 1) : 1); }
     if (this.queue.length && this.screen === 'menu') this.thumb(this.queue.shift()!); this.adapt(dt);
   }
   /** Lowers or raises sharpness to keep motion smooth */
@@ -232,10 +246,10 @@ class Game {
     // one tip at a time
     const T = touch, k = (a: string, b: string) => T ? b : a; let tip = '';
     if (ac.crashed || this.landing && ac.speed < 2) tip = ''; else if (this.landing) tip = this.ap.on ? '' : c.reverse || !s.reverse || ac.speed < 30 ? (ac.speed > 4 ? k('Hold [B] to brake', 'Hold Brakes to stop') : '') : k('[R] for reverse thrust, hold [B] to brake', 'Reverse, then hold Brakes');
-    else if (this.ap.on) tip = this.apT < 7 ? k('The autopilot is flying. Touch the arrow keys any time to take over', 'The autopilot is flying. Move the yoke to take over') : ac.agl > 500 && this.warp === 1 && this.calm() && this.apT < 40 ? k('[T] speeds up time, [C] changes the view, [M] opens the map', 'Tap Time to speed things up') : '';
+    else if (this.ap.on) tip = this.apT < 7 ? k('The autopilot is flying. Touch the arrow keys any time to take over', 'The autopilot is flying. Move the yoke to take over') : ac.agl > 500 && this.warp === 1 && this.calm() && this.apT < 40 ? this.party.room ? k('[C] changes the view, [M] opens the map', '') : k('[T] speeds up time, [C] changes the view, [M] opens the map', 'Tap Time to speed things up') : '';
     else if (ac.anyWheel && !near) tip = c.throttle < 0.75 ? k('Hold [W] for full power', 'Slide Thrust to the top') : ac.ias < s.vr * 0.97 ? (ac.speed < 8 ? k('Power is building. Steer with [A] [D]', 'Power is building') : `Lift off at ${kt(s.vr)} knots`) : ac.assist ? k('Now hold [↓] to lift the nose', 'Now pull the yoke down to lift the nose') : k('Tap [↓] to lift the nose gently, and mind the tail', 'Ease the yoke down to lift the nose gently');
     else if (!near && this.elapsed < 240 && s.retract && c.gear && ac.agl > 18 && ac.vs > 0) tip = k('Wheels up: press [G]', 'Wheels up: tap Gear'); else if (!near && c.flap > 0 && ac.agl > 120 && ac.ias > s.vr * 1.25) tip = k('Flaps up: press [V]', 'Flaps up: slide Flaps to the top');
-    else if (!near && ac.agl > 260 && this.elapsed < 150) tip = k('Follow the orange mark on the compass. [P] hands over to the autopilot, [T] speeds up time', 'Follow the orange mark, or tap Autopilot');
+    else if (!near && ac.agl > 260 && this.elapsed < 150) tip = k(`Follow the orange mark on the compass. [P] hands over to the autopilot${this.party.room ? '' : ', [T] speeds up time'}`, 'Follow the orange mark, or tap Autopilot');
     else if (near && app.before < 14000) { const want = s.vapp * (app.before > 5000 ? 1.35 : 1.06); tip = ac.agl < clamp(ac.speed * 0.16, 5, 14) ? k('Power off [S] and ease the nose up [↓]', 'Power off and ease the nose up') : ac.ias > want * 1.2 ? k(`Slow down to ${kt(want)} knots: less power [S]${s.spoilers ? ', air brakes [X]' : ''}`, `Slow down to ${kt(want)} knots`) : c.flap < s.landFlap && ac.ias < s.flaps[Math.min(c.flap + 1, s.flaps.length - 1)].max ? k('More flaps: press [F]', 'More flaps') : s.retract && !c.gear && ac.ias < s.gearMax ? k('Wheels down: press [G]', 'Wheels down: tap Gear') : app.before > 0 ? `Fly through the gates to runway ${this.target!.name}` : ''; }
     else if (near && !this.gates.on) tip = k('[L] shows the way down', ''); this.hud.coach(tip);
     // keep the gates pointing at the sensible end while far away

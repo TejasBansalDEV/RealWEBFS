@@ -6,14 +6,15 @@ import type { Weather } from '../world/light';
 import { tripMinutes, type Landing } from '../game/route';
 import { AIM } from '../sim/autopilot';
 import { KEYS } from '../game/input';
+import { SIZES } from '../net/code';
 import { $ } from './hud';
 
-export interface Settings { plane: string; from: string; to: string; hour: number; weather: Weather; mode: 'easy' | 'real'; start: 'runway' | 'final'; sound: boolean; invert: boolean; gates: boolean; talk: boolean; gfx: 'auto' | 'light' | 'full'; visited: string[] }
-const DEFAULTS: Settings = { plane: 'b737', from: 'DEL', to: 'BOM', hour: 16.75, weather: 'clear', mode: 'easy', start: 'runway', sound: true, invert: false, gates: true, talk: true, gfx: 'auto', visited: [] };
+export interface Settings { plane: string; from: string; to: string; hour: number; weather: Weather; mode: 'easy' | 'real'; start: 'runway' | 'final'; sound: boolean; invert: boolean; gates: boolean; talk: boolean; gfx: 'auto' | 'light' | 'full'; visited: string[]; /** Shown to others in a room */ name: string; /** Codes of rooms made here */ made: string[] }
+const DEFAULTS: Settings = { plane: 'b737', from: 'DEL', to: 'BOM', hour: 16.75, weather: 'clear', mode: 'easy', start: 'runway', sound: true, invert: false, gates: true, talk: true, gfx: 'auto', visited: [], name: '', made: [] };
 export function load(): Settings { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('realwebfs') ?? '{}') }; } catch { return { ...DEFAULTS }; } }
 export function save(s: Settings) { try { localStorage.setItem('realwebfs', JSON.stringify(s)); } catch { /* private window */ } }
 
-const el = <K extends keyof HTMLElementTagNameMap>(t: K, props: Partial<HTMLElementTagNameMap[K]> & { [k: string]: unknown } = {}, ...kids: (Node | string)[]) => { const e = document.createElement(t); for (const k in props) if (k.includes('-') || k === 'role') e.setAttribute(k, String(props[k])); else (e as unknown as Record<string, unknown>)[k] = props[k]; e.append(...kids); return e; };
+export const el = <K extends keyof HTMLElementTagNameMap>(t: K, props: Partial<HTMLElementTagNameMap[K]> & { [k: string]: unknown } = {}, ...kids: (Node | string)[]) => { const e = document.createElement(t); for (const k in props) if (k.includes('-') || k === 'role') e.setAttribute(k, String(props[k])); else (e as unknown as Record<string, unknown>)[k] = props[k]; e.append(...kids); return e; };
 const km = (m: number) => Math.round(m * 15 / 1000).toLocaleString('en') + ' km';
 export const place = (a: Airport) => a.city || a.name;
 
@@ -33,6 +34,8 @@ export class Menu {
     for (const p of SPECS) { const c = el('canvas', { width: 184, height: 88 }); const b = el('button', { type: 'button', role: 'radio', title: p.name, onclick: () => { s.plane = p.id; change(); this.draw(); this.onPlane(); } }, c, p.name.replace(/^(Boeing|Airbus|Cessna) (?=\w)/, m => m[0] === 'C' ? 'Cessna ' : '')); b.dataset.id = p.id; $('fleet').append(b); }
     this.draw();
   }
+  /** Shows time and weather that came from the room; locked when someone else sets them */
+  sync(locked: boolean) { const s = this.s; $<HTMLInputElement>('hour').value = String(s.hour); $<HTMLInputElement>('hour').disabled = locked; $<HTMLFieldSetElement>('fSky').disabled = locked; for (const i of $('fSky').querySelectorAll('input')) i.checked = i.value === s.weather; $('pass').classList.toggle('locked', locked); this.draw(); }
   thumb(id: string, im: ImageData) { const c = $('fleet').querySelector<HTMLCanvasElement>(`[data-id=${id}] canvas`)!; c.getContext('2d')!.putImageData(im, 0, 0); }
   draw() {
     const s = this.s, p: PlaneSpec = specById(s.plane), a = this.d.byCode.get(s.from)!, b = this.d.byCode.get(s.to)!; $('pRole').textContent = p.role; $('pName').textContent = p.name; $('pBlurb').textContent = p.blurb;
@@ -47,27 +50,29 @@ export class Menu {
 const PICKS: [string, string[]][] = [['Good first trips', ['DEL', 'BOM', 'GOI', 'BLR', 'JAI', 'CCU']], ['Mountains', ['IXL', 'KTM', 'INN', 'SXR', 'ZRH']], ['Skylines and landmarks', ['DXB', 'JFK', 'LHR', 'CDG', 'SIN', 'HND', 'SYD', 'GIG', 'SFO', 'AGR']], ['Islands', ['MLE', 'HNL', 'DPS', 'IXZ']]];
 /** Search and choose on the globe screen */
 export class Picker {
-  sel: Airport | null = null; onSelect = (_: Airport) => {}; onOk = (_: Airport) => {}; onBack = () => {}; private from: Airport | null = null; private verb = '';
+  sel: Airport | null = null; /** Airports on offer, and the middle of the room they are in */ only = (_: Airport) => true; mid: Airport | null = null; /** Says something else about the chosen place */ about: ((a: Airport) => { text: string; ok: boolean }) | null = null; onSize = (_: number) => {}; onSelect = (_: Airport) => {}; onOk = (_: Airport) => {}; onBack = () => {}; private from: Airport | null = null; private verb = '';
   constructor(private d: WorldData) { const f = $<HTMLInputElement>('gFind'); f.oninput = () => this.list(f.value); f.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('gList').querySelector('button')?.click(); $('gOk').focus(); } }; $('gOk').onclick = () => this.sel && this.onOk(this.sel); $('gBack').onclick = () => this.onBack(); }
+  /** Shows the choice of room sizes, or hides it with -1 */
+  size(i: number) { const b = $('gSize'); b.hidden = i < 0; if (i >= 0) b.replaceChildren(seg('size', SIZES.map((s, k) => [String(k), s.name]), String(i), v => { this.onSize(+v); if (this.sel) this.choose(this.sel); })); }
   open(title: string, verb: string, from: Airport | null, sel: Airport | null) { this.verb = verb; this.from = from; $('gTitle').textContent = title; $<HTMLInputElement>('gFind').value = ''; this.list(''); this.choose(sel, false); }
   choose(a: Airport | null, tell = true) {
     this.sel = a; $('gCard').hidden = !a; if (!a) return; const c = this.d.countries[a.country], len = Math.max(...a.rw.map(r => r.len)); $('gCard').querySelector('b')!.textContent = a.name;
-    $('gCard').querySelector('span')!.textContent = `${place(a)}, ${c?.name ?? ''}. ${a.rw.length === 1 ? 'One runway' : a.rw.length + ' runways'}, longest ${Math.round(len).toLocaleString('en')} m.${this.from && this.from !== a ? ' ' + km(distance(this.from.site.u, a.site.u)) + ' away.' : ''}`; $('gOk').textContent = `${this.verb} ${place(a)}`; if (tell) this.onSelect(a);
+    $('gCard').querySelector('span')!.textContent = `${place(a)}, ${c?.name ?? ''}. ${a.rw.length === 1 ? 'One runway' : a.rw.length + ' runways'}, longest ${Math.round(len).toLocaleString('en')} m.${this.from && this.from !== a ? ' ' + km(distance(this.from.site.u, a.site.u)) + ' away.' : ''}`; const say = this.about?.(a); if (say) $('gCard').querySelector('span')!.textContent = say.text; $<HTMLButtonElement>('gOk').disabled = say?.ok === false; $('gOk').textContent = `${this.verb} ${place(a)}`; if (tell) this.onSelect(a);
   }
   private row(a: Airport) { return el('button', { type: 'button', onclick: () => this.choose(a) }, el('b', {}, a.code), el('span', {}, place(a)), el('small', {}, this.d.countries[a.country]?.name ?? '')); }
   private list(q: string) {
-    const L = $('gList'); q = q.trim().toLowerCase(); if (!q) { L.replaceChildren(...PICKS.flatMap(([t, c]) => { const r = c.map(x => this.d.byCode.get(x)).filter(x => !!x); return r.length ? [el('h3', {}, t), ...r.map(a => this.row(a))] : []; })); return; }
+    const L = $('gList'); q = q.trim().toLowerCase(); if (!q) { const near = this.d.airports.filter(this.only); if (near.length < this.d.airports.length) { L.replaceChildren(el('h3', {}, 'In this room'), ...near.map(a => [this.mid ? distance(this.mid.site.u, a.site.u) * (a.rw.some(r => r.len > 2400) ? 1 : 2.5) : 0, a] as const).sort((a, b) => a[0] - b[0]).slice(0, 60).map(a => this.row(a[1]))); return; } L.replaceChildren(...PICKS.flatMap(([t, c]) => { const r = c.map(x => this.d.byCode.get(x)).filter(x => !!x); return r.length ? [el('h3', {}, t), ...r.map(a => this.row(a))] : []; })); return; }
     const score = (a: Airport) => { const c = place(a).toLowerCase(), n = a.name.toLowerCase(), k = (this.d.countries[a.country]?.name ?? '').toLowerCase(), big = Math.max(...a.rw.map(r => r.len)) / 5000 + a.rw.length * 0.2; return a.code.toLowerCase() === q ? 9 : (c === q ? 10 : c.startsWith(q) ? 5 : c.includes(q) ? 3.5 : n.includes(q) ? 3 : k.startsWith(q) ? 1.5 : 0) + big * (c.startsWith(q) || c.includes(q) || n.includes(q) || k.startsWith(q) ? 1 : 0); };
-    const r = this.d.airports.map(a => [score(a), a] as const).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 40); L.replaceChildren(...(r.length ? r.map(x => this.row(x[1])) : [el('h3', {}, 'No airport matches. Try a city, a country or a three-letter code.')]));
+    const r = this.d.airports.filter(this.only).map(a => [score(a), a] as const).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 40); L.replaceChildren(...(r.length ? r.map(x => this.row(x[1])) : [el('h3', {}, this.d.airports.every(this.only) ? 'No airport matches. Try a city, a country or a three-letter code.' : 'No airport in this room’s area matches.')]));
   }
 }
 
 export function keysCard(close: () => void) { $('keys').replaceChildren(el('h2', {}, 'Controls'), el('p', {}, 'Drag the yoke and the levers with a mouse or finger, plug in a gamepad, or use the keyboard.'), el('dl', {}, ...KEYS.map(([k, t]) => el('div', {}, el('dt', {}, ...k.split(' ').map(x => el('kbd', {}, x))), el('dd', {}, t)))), el('div', { className: 'row' }, el('button', { className: 'main', type: 'button', onclick: close }, 'Got it')), el('p', { className: 'fine' }, 'Map data: Natural Earth, OurAirports, NASA Blue Marble, and Mapzen terrain tiles on AWS (SRTM, GMTED2010, ETOPO1 and others). Not affiliated with any airline or manufacturer.')); }
 
-export function pauseCard(s: Settings, act: { resume(): void; again(): void; final(): void; hangar(): void; keys(): void; changed(): void }) {
+export function pauseCard(s: Settings, act: { resume(): void; again(): void; final(): void; hangar(): void; keys(): void; changed(): void; room: string; friends(): void }) {
   const tick = (t: string, k: 'sound' | 'talk' | 'gates' | 'invert') => el('label', { className: 'tick' }, t, el('input', { type: 'checkbox', checked: s[k], onchange: (e: Event) => { s[k] = (e.target as HTMLInputElement).checked; save(s); act.changed(); } }));
   $('pause').replaceChildren(el('h2', {}, 'Paused'), tick('Sound', 'sound'), tick('Height call-outs', 'talk'), tick('Orange gates to the runway', 'gates'), tick('Up arrow raises the nose', 'invert'), el('div', { className: 'tick' }, 'Graphics', seg('gfx', [['light', 'Light'], ['auto', 'Auto'], ['full', 'Full']], s.gfx, v => { s.gfx = v as Settings['gfx']; save(s); act.changed(); })),
-    el('div', { className: 'row' }, el('button', { className: 'main', type: 'button', onclick: act.resume }, 'Keep flying'), el('button', { className: 'alt', type: 'button', onclick: act.keys }, 'Controls'), el('button', { className: 'alt', type: 'button', onclick: act.again }, 'Start again'), el('button', { className: 'alt', type: 'button', onclick: act.final }, 'Practise the landing'), el('button', { className: 'alt', type: 'button', onclick: act.hangar }, 'Back to hangar')));
+    el('div', { className: 'row' }, el('button', { className: 'main', type: 'button', onclick: act.resume }, 'Keep flying'), el('button', { className: 'alt', type: 'button', onclick: act.keys }, 'Controls'), el('button', { className: 'alt', type: 'button', onclick: act.friends }, act.room), el('button', { className: 'alt', type: 'button', onclick: act.again }, 'Start again'), el('button', { className: 'alt', type: 'button', onclick: act.final }, 'Practise the landing'), el('button', { className: 'alt', type: 'button', onclick: act.hangar }, 'Back to hangar')));
 }
 
 /** Runway drawn from above with the touchdown marked on it */

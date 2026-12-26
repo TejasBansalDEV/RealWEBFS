@@ -44,7 +44,8 @@ export class Sound {
   tone(f: number, len: number, v: number, type: OscillatorType = 'sine') { const c = this.c; if (!c || this.muted) return; const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(this.out); o.start(t); o.stop(t + len); }
   thud(v: number, f = 70) { this.burst('lowpass', f * 3, 1, v, 0.28, f); this.tone(f, 0.22, v * 0.6); }
   tyres(hard: number) { this.burst('bandpass', 2100, 5, lerp(0.35, 0.9, hard), 0.34, 1300); this.thud(lerp(0.35, 1.2, hard)); }
-  boom() { this.burst('lowpass', 900, 0.7, 2.2, 2.4, 60); this.thud(1.6, 45); }
+  /** near: 1 for our own crash, less for one further off */
+  boom(near = 1) { if (near < 0.02) return; this.burst('lowpass', 900, 0.7, 2.2 * near, 2.4, 60); this.thud(1.6 * near, 45); }
   click() { this.tone(900, 0.04, 0.05, 'triangle'); } chime() { this.tone(660, 0.5, 0.09); setTimeout(() => this.tone(523, 0.7, 0.09), 260); }
 }
 interface Loop { b: BiquadFilterNode; g: GainNode }

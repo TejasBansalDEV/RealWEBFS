@@ -29,6 +29,9 @@ function lines(b: Uint8Array): Line[] {
   return out;
 }
 
+/** Towns better known by another name */
+const ALIAS: Record<string, string> = { GOI: 'Goa', GOX: 'North Goa', DPS: 'Bali', BOM: 'Mumbai', DEL: 'Delhi', NRT: 'Tokyo Narita', HND: 'Tokyo Haneda', CDG: 'Paris', ORY: 'Paris Orly', LGW: 'London Gatwick', STN: 'London Stansted', EWR: 'Newark', IXZ: 'Port Blair' };
+
 export class WorldData {
   w = 0; h = 0; ch = 0; cols = 0; sdfStep = 15;
   palette: number[][] = [];
@@ -52,7 +55,7 @@ export class WorldData {
     this.countries = m.countries.map((c: string[]) => ({ name: c[0], iso: c[1], cont: c[2], sub: c[3] }));
     this.airports = m.airports.map((a: any[], i: number): Airport => {
       const rw = a[7].map((r: any[]): Runway => { const len = Math.hypot(r[2] - r[0], r[3] - r[1]); return { x1: r[0], y1: r[1], x2: r[2], y2: r[3], w: r[4], a: r[5], b: r[6], len, ux: (r[2] - r[0]) / len, uy: (r[3] - r[1]) / len }; });
-      return { i, code: a[0], name: a[1], city: a[2] || a[1], country: a[3], lat: a[4], lon: a[5], elev: Math.max(3, a[6] * 0.3048 * VSCALE + 2), rw, rad: Math.max(...rw.flatMap((r: Runway) => [Math.hypot(r.x1, r.y1), Math.hypot(r.x2, r.y2)])), site: siteAt(a[4], a[5]) };
+      return { i, code: a[0], name: a[1], city: ALIAS[a[0]] ?? (a[2] || a[1]), country: a[3], lat: a[4], lon: a[5], elev: Math.max(3, a[6] * 0.3048 * VSCALE + 2), rw, rad: Math.max(...rw.flatMap((r: Runway) => [Math.hypot(r.x1, r.y1), Math.hypot(r.x2, r.y2)])), site: siteAt(a[4], a[5]) };
     });
     this.cities = m.cities.map((c: any[], i: number): City => ({ i, name: c[0], lat: c[1], lon: c[2], r: c[3], pop: c[4], country: c[5], capital: !!c[6], site: siteAt(c[1], c[2]) }));
     for (const a of this.airports) { this.byCode.set(a.code, a); push(this.aGrid, key(a.lat, a.lon), a); }
@@ -150,7 +153,7 @@ const key = (lat: number, lon: number) => Math.floor((clamp(lat, -89.99, 89.99) 
 const push = <T>(m: Map<number, T[]>, k: number, v: T) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
 function around<T>(g: Map<number, T[]>, u: V3, r: number): T[] {
   const lat = latOf(u), lon = lonOf(u), dl = r / (R_DEG), dn = Math.min(180, dl / Math.max(0.03, Math.cos(lat / 57.3)));
-  const out: T[] = [], seen = new Set<number>();
+  const out: T[] = [], seen = new Set<number>(); if (!Number.isFinite(lat + lon + dn)) return out;
   for (let a = lat - dl; ; a += STEP) {
     const la = Math.min(a, lat + dl);
     for (let o = lon - dn; ; o += STEP) {

@@ -1,6 +1,6 @@
 /** Block-built cities with lit windows, styled by region, plus hand-made landmarks. */
 import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial } from 'three';
-import { hash, local, offset, rng, smooth, clamp } from '../geo';
+import { hash, local, offset, rng, site, smooth, clamp } from '../geo';
 import type { Airport, City, WorldData } from './data';
 import type { Heights } from './height';
 import { atmos } from './light';
@@ -53,7 +53,8 @@ function material() {
   });
 }
 
-export interface Built { group: Group; boxes: Box[]; site: City['site']; count: number }
+export interface Mark { name: string; site: City['site']; h: number }
+export interface Built { group: Group; boxes: Box[]; site: City['site']; count: number; marks: Mark[] }
 /** True where nothing should be built because an airport needs the room; also returns the height limit */
 export function keepOut(near: Airport[], u: [number, number, number], base: number): number {
   let cap = 1e9;
@@ -62,7 +63,7 @@ export function keepOut(near: Airport[], u: [number, number, number], base: numb
 }
 
 export function buildCity(hs: Heights, c: City, quality: number): Built {
-  const d = hs.d, st = styleOf(d, c), r = rng(c.i * 7919 + 13), near = hs.shapers(c.site.u, c.r), group = new Group(), boxes: Box[] = [], m = new Matrix4(), rot = hash(c.i, 5) * 1.5, cs = Math.cos(rot), sn = Math.sin(rot);
+  const placed: Mark[] = [], d = hs.d, st = styleOf(d, c), r = rng(c.i * 7919 + 13), near = hs.shapers(c.site.u, c.r), group = new Group(), boxes: Box[] = [], m = new Matrix4(), rot = hash(c.i, 5) * 1.5, cs = Math.cos(rot), sn = Math.sin(rot);
   const marks = LANDMARKS.filter(l => l.city === c.name && (!l.country || d.countries[c.country].iso === l.country)), spots = marks.map(l => ({ l, ...findSpot(hs, c, l, near) }));
   const block = 78, R = c.r * 1.12, N = Math.ceil(R / block), mats: number[] = [], cols: number[] = [], roofs: number[] = [], top = TALL[c.name] ?? st.high * clamp(0.35 + Math.sqrt(c.pop / 5e6), 0.3, 1.1), col = new Color();
   const put = (x: number, y: number, h0: number, w: number, dd: number, h: number, wall: number, roof: number, glass: boolean) => {
@@ -88,8 +89,8 @@ export function buildCity(hs: Heights, c: City, quality: number): Built {
     const mt = material(), geo = boxGeo!.clone(); geo.setAttribute('roof', new InstancedBufferAttribute(new Float32Array(roofs), 4)); const im = new InstancedMesh(geo, mt, n);
     (im.instanceMatrix.array as Float32Array).set(mats); im.instanceColor = new InstancedBufferAttribute(new Float32Array(cols), 3); im.computeBoundingSphere(); im.renderOrder = 2; im.castShadow = im.receiveShadow = true; group.add(im);
   }
-  for (const s of spots) { const ms = new Mesh(s.l.make().build(), materials().solid), k = s.l.scale; ms.scale.setScalar(k); ms.position.set(s.x, s.h - 0.5, -s.y); ms.rotation.y = -(s.l.turn ?? 0); ms.renderOrder = 2; ms.castShadow = true; group.add(ms); boxes.push({ x: s.x, y: s.y, w: s.l.solid * 2, d: s.l.solid * 2, h: s.h + s.l.tall * k, c: 1, s: 0 }); }
-  group.matrixAutoUpdate = false; return { group, boxes, site: c.site, count: n };
+  for (const s of spots) { const ms = new Mesh(s.l.make().build(), materials().solid), k = s.l.scale; ms.scale.setScalar(k); ms.position.set(s.x, s.h - 0.5, -s.y); ms.rotation.y = -(s.l.turn ?? 0); ms.renderOrder = 2; ms.castShadow = true; group.add(ms); placed.push({ name: s.l.name, site: site(offset(c.site, s.x, s.y)), h: s.h + s.l.tall * k }); boxes.push({ x: s.x, y: s.y, w: s.l.solid * 2, d: s.l.solid * 2, h: s.h + s.l.tall * k, c: 1, s: 0 }); }
+  group.matrixAutoUpdate = false; return { group, boxes, site: c.site, count: n, marks: placed };
 }
 /** Finds dry, clear ground near where the landmark belongs */
 export function findSpot(hs: Heights, c: City, l: Landmark, near: Airport[]): { x: number; y: number; h: number; ok: boolean } {

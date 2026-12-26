@@ -49,9 +49,9 @@ interface Key { a: number; zen: string; mid: string; hor: string; glow: string; 
 const KEYS: Key[] = [
   { a: -14, zen: '#050c20', mid: '#0a1733', hor: '#13264a', glow: '#000000', blue: '#0b1730', sun: '#8fb0ff', si: 0.55, sky: '#5a7cc4', gnd: '#1c2436', hi: 0.6, ex: 1.2 },
   { a: -6, zen: '#0c1d47', mid: '#3a3f78', hor: '#a0607a', glow: '#b0452a', blue: '#26305a', sun: '#9fb0ff', si: 0.4, sky: '#7788c8', gnd: '#322e40', hi: 0.8, ex: 1.15 },
-  { a: 0, zen: '#1f4a94', mid: '#c987a0', hor: '#ff9a58', glow: '#ff6a26', blue: '#6d6790', sun: '#ff8440', si: 1.7, sky: '#9aa8d8', gnd: '#6a4e48', hi: 1.15, ex: 1.05 },
-  { a: 6, zen: '#2a68bc', mid: '#a9bfd4', hor: '#ffcf96', glow: '#ff9238', blue: '#8f9fc0', sun: '#ffad5c', si: 3.5, sky: '#a9c0ec', gnd: '#80664e', hi: 1.2, ex: 1.0 },
-  { a: 17, zen: '#2470d0', mid: '#7fb9ea', hor: '#f3ead2', glow: '#ffbe70', blue: '#8dbbe6', sun: '#ffdca4', si: 4.0, sky: '#b6d4fa', gnd: '#8d7c60', hi: 1.3, ex: 0.97 },
+  { a: 0, zen: '#1f4a94', mid: '#c987a0', hor: '#ff9a58', glow: '#ff6a26', blue: '#6d6790', sun: '#ff8440', si: 1.7, sky: '#9aa8d8', gnd: '#6a4e48', hi: 1.5, ex: 1.05 },
+  { a: 6, zen: '#2a68bc', mid: '#a9bfd4', hor: '#ffcf96', glow: '#ff9238', blue: '#8f9fc0', sun: '#ffad5c', si: 3.5, sky: '#a9c0ec', gnd: '#80664e', hi: 1.65, ex: 1.0 },
+  { a: 17, zen: '#2470d0', mid: '#7fb9ea', hor: '#f3ead2', glow: '#ffbe70', blue: '#8dbbe6', sun: '#ffdca4', si: 4.0, sky: '#b6d4fa', gnd: '#8d7c60', hi: 1.6, ex: 0.97 },
   { a: 50, zen: '#1c68d2', mid: '#63abee', hor: '#d6ecfb', glow: '#ffe6bc', blue: '#86bdf0', sun: '#fff1da', si: 4.2, sky: '#c0dcff', gnd: '#92866c', hi: 1.35, ex: 0.92 },
 ];
 const ca = new Color(), cb = new Color();

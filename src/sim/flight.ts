@@ -111,7 +111,7 @@ export class Aircraft {
       const want = this.crashed ? 0 : 0.2 + 0.8 * (this.reverser > 0.5 && rev ? Math.max(thr, 0.85) : rev ? 0 : thr), n = this.n[i];
       const rate = want > n ? s.spool * lerp(0.45, 1.25, smooth(0.2, 0.75, n)) : s.spool * 1.15;
       this.n[i] = n + clamp(want - n, -rate * dt, rate * dt);
-      const x = (this.n[i] - 0.2) / 0.8, lapse = Math.pow(rho / 1.225, 0.72);
+      const x = Math.max(0, (this.n[i] - 0.2) / 0.8), lapse = Math.pow(rho / 1.225, 0.72);
       let T: number;
       if (e.power) { const P = e.power * (0.03 + 0.97 * Math.pow(x, 1.4)); T = Math.min(P * 0.82 / Math.max(V, 1), P / (e.power > 1e6 ? 48 : 27)) * lapse * (x < 0.02 && V > 25 ? 0.2 : 1); }
       else { const dry = e.thrust! * (0.04 + 0.96 * Math.pow(x, 1.6)); T = (dry + (s.burner ? (s.burner - e.thrust!) * this.burner : 0)) * lapse * (1 - 0.28 * Math.min(this.mach, 0.9) + (s.burner && this.mach > 0.9 ? (this.mach - 0.9) * (s.id === 'f16' ? 0.45 : 0.85) : 0)); }
@@ -279,7 +279,7 @@ export class Aircraft {
       qc = turn + clamp((this.hold - path) * 1.15 - rate * 0.55, -top, top);
     }
     if (!g?.flare) { // keep off the stall
-      const lead = stall - 0.045 - a; qc = Math.min(qc, lead * 1.8);
+      this.da += ((a - this.lastA) / dt - this.da) * Math.min(1, dt * 10); this.lastA = a; const lead = stall - 0.05 - a - clamp(this.da, 0, 0.5) * 0.35; qc = Math.min(qc, lead * 2.2);
       if (lead < 0.012 && this.agl > 15) { this.lowCall = 1.5; }
     }
     this.lowCall -= dt; if (this.lowCall > 0 && this.assist) c.throttle = Math.max(c.throttle, 0.95);
@@ -287,6 +287,7 @@ export class Aircraft {
     r = G / vv * Math.sin(bank) * 0.95 + b * 0.9 + (g ? g.yaw : c.yaw) * 0.16;
     return { p, q: qc, r };
   }
+  private da = 0; private lastA = 0;
   /** True while the assist is adding power to stop a stall */
   get saving() { return this.lowCall > 0; }
   /** World position of a point given in body axes, as [ground position, height] */

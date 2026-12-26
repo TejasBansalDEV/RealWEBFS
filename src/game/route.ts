@@ -15,13 +15,13 @@ const spot = (p: Approach, along: number): V3 => offset(p.airport.site, p.x + p.
 function courseAt(p: Approach, along: number) { const f = new Frame(spot(p, along)), q = local(f, spot(p, along + 800)); return { u: f.u, h: Math.atan2(q[0], q[1]) }; }
 
 export function lineUp(ac: Aircraft, p: Approach) {
-  const { u, h } = courseAt(p, ac.spec.L * 0.5 + 45); ac.put(u, p.airport.elev + ac.settle(), h, 0, 0, ac.restPitch());
+  const { u, h } = courseAt(p, ac.spec.L * 0.5 + 45); ac.put(u, p.airport.elev + ac.settle(), h, 0, 0, ac.restPitch()); ac.balance(ac.spec.vr * 1.6);
 }
 /** Already flying, on the glidepath, ready to land */
 export function onFinal(ac: Aircraft, p: Approach, before: number) {
   const s = ac.spec, { u, h } = courseAt(p, -before), v = s.vapp * 1.12;
-  ac.put(u, p.airport.elev + ac.standing() + (before + AIM) * GLIDE, h, v, -GLIDE, 0.03);
-  ac.c.flap = Math.max(1, s.landFlap - 1); ac.flap = ac.c.flap / (s.flaps.length - 1); ac.c.gear = true; ac.gear = 1; ac.c.throttle = 0.4; ac.n.fill(0.55); ac.c.parking = false;
+  ac.c.flap = Math.max(1, s.landFlap - 1); ac.flap = ac.c.flap / (s.flaps.length - 1); ac.alt = p.airport.elev + ac.standing() + (before + AIM) * GLIDE; const tilt = ac.balance(v) - GLIDE;
+  ac.put(u, ac.alt, h, v, -GLIDE, tilt); ac.c.gear = true; ac.gear = 1; ac.c.throttle = 0.4; ac.n.fill(0.55); ac.c.parking = false;
 }
 export const finalDistance = (s: PlaneSpec) => clamp(s.vapp * 100, 3600, 9500);
 

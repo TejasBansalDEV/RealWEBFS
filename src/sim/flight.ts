@@ -58,8 +58,14 @@ export class Aircraft {
     this.frame = new Frame(u); this.alt = alt;
     this.q.setFromAxisAngle(v1.set(0, 1, 0), -heading).multiply(dq.setFromAxisAngle(v1.set(1, 0, 0), pitch));
     this.vel.set(Math.sin(heading) * speed * Math.cos(climb), Math.sin(climb) * speed, -Math.cos(heading) * speed * Math.cos(climb));
-    this.omega.set(0, 0, 0); this.hold = null; this.squash.fill(0); this.airTime = speed > 10 ? 10 : 0; this.wasDown = this.anyWheel = this.onGround = speed <= 10;
+    this.omega.set(0, 0, 0); this.hold = null; this.lastA = NaN; this.lowCall = 0; this.squash.fill(0); this.airTime = speed > 10 ? 10 : 0; this.wasDown = this.anyWheel = this.onGround = speed <= 10;
     this.refresh();
+  }
+  /** Sets the trim so the aircraft flies level by itself at this speed, and says at what angle to the air it will sit */
+  balance(speed: number) {
+    const s = this.spec, fs = s.flaps, at = this.flap * (fs.length - 1), k = Math.floor(at + 1e-6), dcl = lerp(fs[k].cl, fs[Math.min(fs.length - 1, k + 1)].cl, at - k);
+    const a = clamp((s.mass * G / (0.5 * density(this.alt) * speed * speed * s.S) - s.cl0 - dcl) / s.cla, -0.05, (s.stall - dcl * 1.6) * Math.PI / 180 * 0.85);
+    this.c.trim = ((a - 0.03) / 0.72 - 0.02) / 0.35; return a;
   }
   /** Height of the origin above the ground when standing on its wheels */
   standing() { const w = this.spec.wheels; return -Math.min(...w.map(x => x.p[1])) - 0.12; }
@@ -106,7 +112,7 @@ export class Aircraft {
 
     // ------------------------------------------------ engines
     let total = 0; const thrustAt: number[] = [];
-    const thr = clamp(c.throttle, 0, 1);
+    const thr = clamp(this.saving && this.assist ? Math.max(c.throttle, 0.95) : c.throttle, 0, 1); // the rescue borrows the engines, the lever stays where it was
     this.burner = s.burner ? smooth(0.9, 1, this.n[0]) : 0;
     s.engines.forEach((e, i) => {
       const want = this.crashed ? 0 : 0.2 + 0.8 * (this.reverser > 0.5 && rev ? Math.max(thr, 0.85) : rev ? 0 : thr), n = this.n[i];
@@ -159,6 +165,7 @@ export class Aircraft {
       da = (rz * (w.p - p) * 3.6 * A - cr0) / A;
       dr = (ry * (w.r - r) * 2.4 * U - cy0) / U;
     } else {
+      if (!this.anyWheel) c.trim = clamp(c.trim + c.pitch * dt * 0.12, -0.6, 1.2); // the trim wheel slowly takes over what the pilot is holding
       const wash = clamp(140 / Math.max(this.ias, 60), 0.25, 1.4) ** (s.kind === 'light' ? 0.5 : 1);
       de = c.pitch * Math.min(1, wash) + c.trim * 0.35 + 0.02; da = c.roll * Math.min(1, wash); dr = c.yaw;
       this.hold = null;
@@ -254,7 +261,7 @@ export class Aircraft {
     let p: number, qc: number, r: number;
     const fighter = s.bank > 90, lim = s.bank * Math.PI / 180;
     if (this.anyWheel) {
-      p = -bank * 2; this.hold = null;
+      p = -bank * 2; this.hold = null; this.lastA = NaN; this.lowCall = 0;
       const tail = this.tail, want = g ? (g.flare ? 0 : g.climb > 0.05 ? 0.16 : 0) : 0;
       if (tail) qc = c.pitch > 0.05 || want ? clamp(0.2 - pitch, -0.12, 0.15) : V > s.vr * 0.55 && c.throttle > 0.4 ? clamp(0.02 - pitch, -0.15, 0.15) : clamp(this.restPitch() - pitch, -0.05, 0.05);
       else if (want) qc = clamp(want - pitch, -0.05, 0.06);
@@ -288,15 +295,16 @@ export class Aircraft {
       qc = turn + clamp((this.hold - path) * 1.15 - rate * 0.55, -top, top);
     }
     if (!g?.flare && (this.assist || g)) { // keep off the stall
+      if (!Number.isFinite(this.lastA)) { this.lastA = a; this.da = 0; } // just started or just left the ground
       this.da += ((a - this.lastA) / dt - this.da) * Math.min(1, dt * 10); this.lastA = a; const lead = stall - (s.kind === 'light' ? 0.075 : 0.05) - a - clamp(this.da, 0, 0.5) * 0.35; qc = Math.min(qc, lead * 2.2);
       if (lead < 0.012 && this.agl > 15) { this.lowCall = 1.5; }
     }
-    this.lowCall -= dt; if (this.lowCall > 0 && this.assist) c.throttle = Math.max(c.throttle, 0.95);
+    this.lowCall -= dt;
     qc = Math.max(qc, (-0.1 - a) * 1.8); if (this.agl < 9 && (this.assist || g)) qc = Math.min(qc, (this.strike - pitch) * 2.5); // mind the tail
     r = G / vv * Math.sin(bank) * 0.95 + b * 0.9 + (g ? g.yaw : c.yaw) * 0.16;
     return { p, q: qc, r };
   }
-  private da = 0; private lastA = 0;
+  private da = 0; private lastA = NaN;
   /** True while the assist is adding power to stop a stall */
   get saving() { return this.lowCall > 0; }
   /** World position of a point given in body axes, as [ground position, height] */

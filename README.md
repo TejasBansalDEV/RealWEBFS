@@ -36,7 +36,7 @@ npm run dev
 
 A gamepad works too, and on a touch screen the yoke, levers and buttons can be dragged.
 
-**Easy** handling holds the flight path when you let go, stops you stalling and softens the last few metres. **Real** handling takes that help away.
+**Easy** handling holds the flight path when you let go, stops you stalling and softens the last few metres. **Real** handling takes that help away: you can stall, scrape the tail or drop a wing. The trim slowly follows what you hold, so you can let go once the aircraft is settled.
 
 ## How it is put together
 
@@ -52,7 +52,7 @@ A gamepad works too, and on a touch screen the yoke, levers and buttons can be d
 | `dev` | Viewers for single aircraft and places, used while building |
 | `test` | Whole flights, storms, mountain airports and hand-flown landings |
 
-`npm test` flies 100 checks without a screen, among them every aircraft landed by hand by a simulated player in both modes.
+`npm test` runs 140 checks without a screen, among them every aircraft taken off and landed by hand by a simulated player in both modes.
 
 ## Credits
 

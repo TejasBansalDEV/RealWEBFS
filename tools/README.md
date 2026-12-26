@@ -17,3 +17,7 @@ Put these files in a folder named `raw` first (git ignores it):
 | `t5/{x}_{y}.png` for x and y from 0 to 31 | `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/5/{x}/{y}.png` |
 
 Borders follow Natural Earth's India edition. To use another country's view, load a different `ne_10m_admin_0_countries_*` file in the script.
+
+## Sharing the game as a page of text files
+
+`npm run share` writes `dist-share/`. It is the same game with the map stored as JSON, for hosts that do not serve binary files to visitors.

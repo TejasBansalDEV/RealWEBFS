@@ -41,7 +41,7 @@
     <dl><div><dt>Cruise</dt><dd id="pCr"></dd></div><div><dt>Lift-off</dt><dd id="pVr"></dd></div><div><dt>Landing</dt><dd id="pVa"></dd></div><div><dt>Wingspan</dt><dd id="pSp"></dd></div></dl>
     <div id="fleet" role="radiogroup" aria-label="Choose an aircraft"></div>
   </section>
-  <form id="pass">
+  <div id="pass">
     <div class="route">
       <button type="button" id="from"><small>From</small><b></b><span></span></button>
       <button type="button" id="swap" aria-label="Swap the two airports"><svg viewBox="0 0 32 32" width="30"><path d="M3 14.500l3-.5 3 2.500h6L10.500 6.500h3L21 16.500h5.500a2.200 2.200 0 010 3H21L13.500 29h-3L15 19.500H9l-3 2.500-3-.5 1.500-3.500z" fill="currentColor"/></svg></button>
@@ -53,8 +53,8 @@
     <fieldset id="fMode"><legend>Handling</legend></fieldset>
     <fieldset id="fSky"><legend>Weather</legend></fieldset>
     <label id="clock">Time of day <output></output><input type="range" id="hour" min="0" max="23.75" step="0.25"></label>
-    <button id="go" type="submit">Take off</button>
-  </form>
+    <button id="go" type="button">Take off</button>
+  </div>
 </main>
 
 <section id="globe" hidden>

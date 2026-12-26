@@ -29,7 +29,7 @@ export class Menu {
     $('fSky').append(seg('sky', [['clear', 'Clear'], ['cloudy', 'Cloudy'], ['hazy', 'Hazy'], ['storm', 'Storm']], s.weather, v => { s.weather = v as Weather; change(); this.onSky(); }));
     const h = $<HTMLInputElement>('hour'); h.value = String(s.hour); h.oninput = () => { s.hour = +h.value; change(); this.draw(); this.onSky(); };
     $('from').onclick = () => this.onGlobe('from'); $('to').onclick = () => this.onGlobe('to'); $('swap').onclick = () => { [s.from, s.to] = [s.to, s.from]; change(); this.draw(); this.onRoute(); };
-    $('pass').onsubmit = e => { e.preventDefault(); this.onGo(); }; $('sndBtn').onclick = () => { s.sound = !s.sound; change(); this.draw(); this.onSound(); };
+    $('go').onclick = () => this.onGo(); $('sndBtn').onclick = () => { s.sound = !s.sound; change(); this.draw(); this.onSound(); };
     for (const p of SPECS) { const c = el('canvas', { width: 184, height: 88 }); const b = el('button', { type: 'button', role: 'radio', title: p.name, onclick: () => { s.plane = p.id; change(); this.draw(); this.onPlane(); } }, c, p.name.replace(/^(Boeing|Airbus|Cessna) (?=\w)/, m => m[0] === 'C' ? 'Cessna ' : '')); b.dataset.id = p.id; $('fleet').append(b); }
     this.draw();
   }

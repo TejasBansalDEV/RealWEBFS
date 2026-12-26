@@ -26,6 +26,12 @@ const SEAT: Record<string, [number, number, number]> = { c172: [-0.5, 0.55, 0.1]
 const touch = matchMedia('(pointer: coarse)').matches;
 const v = new Vector3(), w = new Vector3(), qa = new Quaternion(), qb = new Quaternion(), qc = new Quaternion(), UP = new Vector3(0, 1, 0), RIGHT = new Vector3(1, 0, 0), BACK = new Vector3(0, 0, 1);
 
+/** Undoes tools/share.mjs: a list of base64 lines, for hosts that only hand out text files */
+function plain(file: Uint8Array) {
+  const lines = JSON.parse(new TextDecoder().decode(file)) as string[], out = new Uint8Array(lines.reduce((n, l) => n + l.length * 0.75 - (l.endsWith('==') ? 2 : l.endsWith('=') ? 1 : 0), 0)); let o = 0;
+  for (const l of lines) { const b = atob(l); for (let i = 0; i < b.length; i++) out[o++] = b.charCodeAt(i); } return out;
+}
+
 class Game {
   gl: WebGLRenderer; scene = new Scene(); cam = new PerspectiveCamera(48, 1, 1, 160000); light: Light; data = new WorldData(); world!: World;
   ac!: Aircraft; ap!: Autopilot; model!: PlaneModel; cockpit: Cockpit | null = null; input = new Input(); fx = new Effects(); gates = new Gates(); sound = new Sound(); hud!: Hud; menu!: Menu; picker!: Picker; globe: Globe | null = null;
@@ -40,9 +46,9 @@ class Game {
   size() { const g = this.gl; g.setPixelRatio(this.ratio); g.setSize(innerWidth, innerHeight, false); this.cam.aspect = innerWidth / innerHeight; }
 
   async boot() {
-    const bar = (p: number) => document.querySelector<HTMLElement>('#veil i')!.style.setProperty('--p', p * 100 + '%'); const r = await fetch(new URL('data/world.bin', document.baseURI)); if (!r.ok || !r.body) throw new Error('The map did not download');
-    const size = +(r.headers.get('content-length') ?? 0) || 4.1e6, parts: Uint8Array[] = []; let n = 0; const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; bar(Math.min(0.92, n / size * 0.92)); }
-    const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; } parts.length = 0; await this.data.open(all); await document.fonts.load('700 16px "B612 Mono"').catch(() => {});
+    const bar = (p: number) => document.querySelector<HTMLElement>('#veil i')!.style.setProperty('--p', p * 100 + '%'); const src = document.documentElement.dataset.map ?? 'data/world.bin', text = src.endsWith('.json'), r = await fetch(new URL(src, document.baseURI)); if (!r.ok || !r.body) throw new Error('The map did not download');
+    const size = +(r.headers.get('content-length') ?? 0) || (text ? 5.5e6 : 4.1e6), parts: Uint8Array[] = []; let n = 0; const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; bar(Math.min(0.92, n / size * 0.92)); }
+    let all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; } parts.length = 0; if (text) all = plain(all); await this.data.open(all); await document.fonts.load('700 16px "B612 Mono"').catch(() => {});
     const s = this.set; if (!this.data.byCode.has(s.from)) s.from = 'DEL'; if (!this.data.byCode.has(s.to)) s.to = 'BOM';
     this.world = new World(this.data, this.scene); this.hud = new Hud(this.data); this.wire(); this.quality(); this.queue = SPECS.map(p => p.id); await this.stage(); bar(1); this.show('menu'); $('veil').classList.add('gone'); requestAnimationFrame(t => { this.last = t; this.loop(t); });
   }

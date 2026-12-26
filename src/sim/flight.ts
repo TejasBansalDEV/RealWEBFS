@@ -49,7 +49,8 @@ export class Aircraft {
     this.iy = m * ((spec.b + spec.L) * 0.5 * 0.2) ** 2;    // yaw
     this.n = spec.engines.map(() => 0.2);
     this.squash = spec.wheels.map(() => 0);
-    this.tail = this.restPitch() > 0.05;
+    this.tail = this.restPitch() > 0.05; const main = spec.wheels.find(w => !w.steer)!, nose = spec.wheels.find(w => w.steer)!, end = spec.points[1];
+    this.base = Math.abs(nose.p[2] - main.p[2]); this.strike = this.tail ? 0.24 : Math.atan2(end[1] - main.p[1], end[2] - main.p[2]) - 0.03;
   }
 
   /** Puts the aircraft somewhere. heading is measured from the frame's north, clockwise. */
@@ -151,7 +152,7 @@ export class Aircraft {
     const E = 0.72, A = 0.085 + 0.05 * s.roll, U = 0.085; // full-deflection power
     const qS = qbar * s.S, rx = this.ix / Math.max(qS * s.c * E, 1), rz = this.iz / Math.max(qS * s.b * A, 1), ry = this.iy / Math.max(qS * s.b * U, 1);
     let de: number, da: number, dr: number;
-    if (this.assist || this.guide) {
+    if (this.assist || this.guide || s.fbw) {
       // fly-by-wire: work out the surfaces that give the turn rates we want
       const w = this.fly(dt, a, b, stall, V, q);
       de = (rx * (w.q - q) * 3.2 * qS * s.c * E / this.ix * this.ix / Math.max(qS * s.c, 1) - cm0) / E;
@@ -227,12 +228,13 @@ export class Aircraft {
     if (this.crashed) { this.vel.multiplyScalar(Math.exp(-dt * 1.6)); this.omega.multiplyScalar(Math.exp(-dt * 3)); }
     const o = this.omega, gx = (this.iz - this.iy) * o.y * o.z, gy = (this.ix - this.iz) * o.z * o.x, gz = (this.iy - this.ix) * o.x * o.y;
     o.x += (M.x - gx) / this.ix * dt; o.y += (M.y - gy) / this.iy * dt; o.z += (M.z - gz) / this.iz * dt;
+    if (wheels > 1 && !this.assist && !this.guide) o.y *= Math.exp(-dt * 1.6); // tyres resist being swung round
     if (this.anyWheel && this.speed < 0.4 && (c.parking || c.brake > 0.5) && this.n[0] < 0.35) { this.vel.x *= 0.9; this.vel.z *= 0.9; o.y *= 0.9; }
     const w = o.length(); if (w > 1e-9) this.q.multiply(dq.setFromAxisAngle(v1.copy(o).multiplyScalar(1 / w), w * dt)).normalize();
     this.frame.move(this.vel.x * dt, -this.vel.z * dt); this.alt += this.vel.y * dt; this.vs = this.vel.y;
     if (this.alt < this.ground + 0.2) { this.alt = this.ground + 0.2; if (this.vel.y < 0) this.vel.y = 0; }
     const st = this.guide ? this.guide.yaw : c.yaw + (this.assist && Math.abs(c.yaw) < 0.1 ? c.roll * 0.8 : 0);
-    this.steer += (clamp(st, -1, 1) * lerp(1.05, 0.035, smooth(3, 45, this.speed)) - this.steer) * Math.min(1, dt * 5);
+    this.steer += (clamp(st, -1, 1) * clamp(this.base * 3.2 / Math.max(4, this.speed * this.speed), 0.001, 1.05) - this.steer) * Math.min(1, dt * 5);
     this.spin += this.anyWheel ? this.speed * dt : 0;
 
     // ------------------------------------------------ limits
@@ -242,6 +244,8 @@ export class Aircraft {
   private wasDown = true;
   /** Sits on a tail wheel, so hard braking would tip it over */
   readonly tail: boolean;
+  /** Distance between nose and main wheels, and the nose-up angle at which the tail meets the runway */
+  readonly base: number; readonly strike: number;
   crash(why: string, type: 'crash' | 'splash' = 'crash') { if (this.crashed) return; this.crashed = true; if (type === 'splash') this.events.push({ type: 'splash' }); this.events.push({ type: 'crash', why }); }
 
   /** Turns yoke or autopilot requests into the turn rates we want (roll p, pitch q, yaw r) */
@@ -254,7 +258,7 @@ export class Aircraft {
       const tail = this.tail, want = g ? (g.flare ? 0 : g.climb > 0.05 ? 0.16 : 0) : 0;
       if (tail) qc = c.pitch > 0.05 || want ? clamp(0.2 - pitch, -0.12, 0.15) : V > s.vr * 0.55 && c.throttle > 0.4 ? clamp(0.02 - pitch, -0.15, 0.15) : clamp(this.restPitch() - pitch, -0.05, 0.05);
       else if (want) qc = clamp(want - pitch, -0.05, 0.06);
-      else if (c.pitch > 0.05) qc = Math.min(c.pitch * 0.09, (0.2 - pitch) * 0.8);
+      else if (c.pitch > 0.05) qc = Math.min(c.pitch * 0.09, (Math.min(0.2, this.strike) - pitch) * 1.2);
       else qc = clamp((this.restPitch() - pitch) * 0.7, -0.05, 0.03);
       const st = g ? g.yaw : c.yaw + c.roll * 0.4;
       r = st * lerp(0.35, 0.09, smooth(5, 50, this.speed));
@@ -266,10 +270,15 @@ export class Aircraft {
       if (!fighter) { const room = lim - Math.sign(p) * bank; p = Math.sign(p) * Math.min(Math.abs(p), Math.max(-0.3, room * 2.2)); }
     } else p = Math.abs(bank) < 0.11 ? -bank * 0.9 : fighter ? 0 : -Math.sign(bank) * (Math.abs(bank) > 0.6 ? 0.2 : 0.13); // let go and the wings come level
     const cb = Math.cos(bank), turn = Math.abs(cb) > 0.35 ? clamp(G / vv * Math.sin(bank) * Math.sin(bank) / Math.max(0.35, cb), 0, 0.5) : 0;
-    const top = Math.min(fighter ? 0.75 : 0.16, (s.g - 1) * G / vv);
+    const top = Math.min(fighter ? lerp(0.75, 0.2, this.gear) : 0.16, (s.g - 1) * G / vv); // calmer controls with the wheels down
     const path = this.path;
     if (g) this.hold = g.climb;
-    if (!g && Math.abs(c.pitch) > 0.03) {
+    if (!g && this.assist && !(fighter && this.agl > 400)) { // the stick bends the flight path itself, so letting go always settles
+      if (this.hold === null) this.hold = clamp(path, -0.35, 0.35); const slack = Math.abs(c.pitch) > 0.03 ? lerp(0.045, 0.085, smooth(30, 250, this.agl)) : 0.03, bend = fighter ? 0.22 : clamp(9 / vv, 0.07, 0.2);
+      this.hold = clamp(this.hold + c.pitch * bend * dt, path - slack, path + slack); this.hold = clamp(this.hold, -0.3, fighter ? 0.6 : 0.36);
+      if (this.gear > 0.9 && this.agl < 30 && this.ias < s.vapp * 1.5) this.hold = Math.max(this.hold, -(1.5 + Math.max(0, this.agl) * 0.26) / vv); // a cushion for the last few metres
+      const rate = (this.load * cb - Math.cos(path)) * G / vv; qc = turn + clamp((this.hold - path) * 3.2 + c.pitch * bend * 0.6 - rate * 1.8, -top, top);
+    } else if (!g && Math.abs(c.pitch) > 0.03) {
       this.hold = null; qc = turn + (c.pitch > 0 ? c.pitch * top : c.pitch * top * 0.75);
       if (!fighter) { const up = 0.42 - pitch, dn = pitch + 0.3; qc = clamp(qc, -Math.max(-0.02, dn * 0.7), Math.max(-0.02, up * 0.7) + turn); }
     } else {
@@ -278,12 +287,12 @@ export class Aircraft {
       const rate = (this.load * cb - Math.cos(path)) * G / vv; // how fast the path is bending now
       qc = turn + clamp((this.hold - path) * 1.15 - rate * 0.55, -top, top);
     }
-    if (!g?.flare) { // keep off the stall
-      this.da += ((a - this.lastA) / dt - this.da) * Math.min(1, dt * 10); this.lastA = a; const lead = stall - 0.05 - a - clamp(this.da, 0, 0.5) * 0.35; qc = Math.min(qc, lead * 2.2);
+    if (!g?.flare && (this.assist || g)) { // keep off the stall
+      this.da += ((a - this.lastA) / dt - this.da) * Math.min(1, dt * 10); this.lastA = a; const lead = stall - (s.kind === 'light' ? 0.075 : 0.05) - a - clamp(this.da, 0, 0.5) * 0.35; qc = Math.min(qc, lead * 2.2);
       if (lead < 0.012 && this.agl > 15) { this.lowCall = 1.5; }
     }
     this.lowCall -= dt; if (this.lowCall > 0 && this.assist) c.throttle = Math.max(c.throttle, 0.95);
-    qc = Math.max(qc, (-0.1 - a) * 1.8);
+    qc = Math.max(qc, (-0.1 - a) * 1.8); if (this.agl < 9 && (this.assist || g)) qc = Math.min(qc, (this.strike - pitch) * 2.5); // mind the tail
     r = G / vv * Math.sin(bank) * 0.95 + b * 0.9 + (g ? g.yaw : c.yaw) * 0.16;
     return { p, q: qc, r };
   }

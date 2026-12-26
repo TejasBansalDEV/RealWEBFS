@@ -13,7 +13,7 @@ export class Input {
   onKey: (k: string) => void = () => {}; active = false;
   constructor() {
     addEventListener('keydown', e => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return; const el = e.target as HTMLElement; if (el.matches?.('input[type=search],input[type=text]')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return; const el = e.target as HTMLElement; if (e.code !== 'Escape' && el.matches?.('input[type=search],input[type=text]')) return;
       if (this.active && GAME.has(e.code)) e.preventDefault(); if (e.repeat) return; this.down.add(e.code); this.onKey(e.code);
     });
     addEventListener('keyup', e => this.down.delete(e.code)); addEventListener('blur', () => this.down.clear());

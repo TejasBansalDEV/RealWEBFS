@@ -48,7 +48,7 @@ const PICKS: [string, string[]][] = [['Good first trips', ['DEL', 'BOM', 'GOI', 
 /** Search and choose on the globe screen */
 export class Picker {
   sel: Airport | null = null; onSelect = (_: Airport) => {}; onOk = (_: Airport) => {}; onBack = () => {}; private from: Airport | null = null; private verb = '';
-  constructor(private d: WorldData) { const f = $<HTMLInputElement>('gFind'); f.oninput = () => this.list(f.value); f.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('gList').querySelector('button')?.click(); } }; $('gOk').onclick = () => this.sel && this.onOk(this.sel); $('gBack').onclick = () => this.onBack(); }
+  constructor(private d: WorldData) { const f = $<HTMLInputElement>('gFind'); f.oninput = () => this.list(f.value); f.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('gList').querySelector('button')?.click(); $('gOk').focus(); } }; $('gOk').onclick = () => this.sel && this.onOk(this.sel); $('gBack').onclick = () => this.onBack(); }
   open(title: string, verb: string, from: Airport | null, sel: Airport | null) { this.verb = verb; this.from = from; $('gTitle').textContent = title; $<HTMLInputElement>('gFind').value = ''; this.list(''); this.choose(sel, false); }
   choose(a: Airport | null, tell = true) {
     this.sel = a; $('gCard').hidden = !a; if (!a) return; const c = this.d.countries[a.country], len = Math.max(...a.rw.map(r => r.len)); $('gCard').querySelector('b')!.textContent = a.name;
@@ -57,12 +57,12 @@ export class Picker {
   private row(a: Airport) { return el('button', { type: 'button', onclick: () => this.choose(a) }, el('b', {}, a.code), el('span', {}, place(a)), el('small', {}, this.d.countries[a.country]?.name ?? '')); }
   private list(q: string) {
     const L = $('gList'); q = q.trim().toLowerCase(); if (!q) { L.replaceChildren(...PICKS.flatMap(([t, c]) => { const r = c.map(x => this.d.byCode.get(x)).filter(x => !!x); return r.length ? [el('h3', {}, t), ...r.map(a => this.row(a))] : []; })); return; }
-    const score = (a: Airport) => { const c = place(a).toLowerCase(), n = a.name.toLowerCase(), k = (this.d.countries[a.country]?.name ?? '').toLowerCase(), big = Math.max(...a.rw.map(r => r.len)) / 5000 + a.rw.length * 0.2; return a.code.toLowerCase() === q ? 9 : (c.startsWith(q) ? 5 : c.includes(q) ? 3.5 : n.includes(q) ? 3 : k.startsWith(q) ? 1.5 : 0) + big * (c.startsWith(q) || c.includes(q) || n.includes(q) || k.startsWith(q) ? 1 : 0); };
+    const score = (a: Airport) => { const c = place(a).toLowerCase(), n = a.name.toLowerCase(), k = (this.d.countries[a.country]?.name ?? '').toLowerCase(), big = Math.max(...a.rw.map(r => r.len)) / 5000 + a.rw.length * 0.2; return a.code.toLowerCase() === q ? 9 : (c === q ? 10 : c.startsWith(q) ? 5 : c.includes(q) ? 3.5 : n.includes(q) ? 3 : k.startsWith(q) ? 1.5 : 0) + big * (c.startsWith(q) || c.includes(q) || n.includes(q) || k.startsWith(q) ? 1 : 0); };
     const r = this.d.airports.map(a => [score(a), a] as const).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 40); L.replaceChildren(...(r.length ? r.map(x => this.row(x[1])) : [el('h3', {}, 'No airport matches. Try a city, a country or a three-letter code.')]));
   }
 }
 
-export function keysCard(close: () => void) { $('keys').replaceChildren(el('h2', {}, 'Controls'), el('p', {}, 'Drag the yoke and the levers with a mouse or finger, plug in a gamepad, or use the keyboard.'), el('dl', {}, ...KEYS.map(([k, t]) => el('div', {}, el('dt', {}, ...k.split(' ').map(x => el('kbd', {}, x))), el('dd', {}, t)))), el('div', { className: 'row' }, el('button', { className: 'main', type: 'button', onclick: close }, 'Got it'))); }
+export function keysCard(close: () => void) { $('keys').replaceChildren(el('h2', {}, 'Controls'), el('p', {}, 'Drag the yoke and the levers with a mouse or finger, plug in a gamepad, or use the keyboard.'), el('dl', {}, ...KEYS.map(([k, t]) => el('div', {}, el('dt', {}, ...k.split(' ').map(x => el('kbd', {}, x))), el('dd', {}, t)))), el('div', { className: 'row' }, el('button', { className: 'main', type: 'button', onclick: close }, 'Got it')), el('p', { className: 'fine' }, 'Map data: Natural Earth, OurAirports, NASA Blue Marble, and Mapzen terrain tiles on AWS (SRTM, GMTED2010, ETOPO1 and others). Not affiliated with any airline or manufacturer.')); }
 
 export function pauseCard(s: Settings, act: { resume(): void; again(): void; final(): void; hangar(): void; keys(): void; changed(): void }) {
   const tick = (t: string, k: 'sound' | 'talk' | 'gates' | 'invert') => el('label', { className: 'tick' }, t, el('input', { type: 'checkbox', checked: s[k], onchange: (e: Event) => { s[k] = (e.target as HTMLInputElement).checked; save(s); act.changed(); } }));

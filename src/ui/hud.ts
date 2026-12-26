@@ -7,6 +7,8 @@ import { LOOK } from '../world/terrain';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const KT = 0.5144, MONO = '"B612 Mono", ui-monospace, monospace';
+/** Phones, either way up, get the compact layout */
+export const narrow = () => innerWidth <= 860 || innerHeight <= 500;
 class Pad { // a small canvas that stays sharp
   g: CanvasRenderingContext2D; w = 0; h = 0; constructor(public el: HTMLCanvasElement) { this.g = el.getContext('2d')!; }
   begin(w: number, h: number) { const r = Math.min(2, devicePixelRatio || 1), W = Math.round(w * r), H = Math.round(h * r); if (this.el.width !== W || this.el.height !== H) { this.el.width = W; this.el.height = H; } this.w = w; this.h = h; this.g.setTransform(r, 0, 0, r, 0, 0); this.g.clearRect(0, 0, w, h); return this.g; }
@@ -31,7 +33,7 @@ export class Hud {
   warn(text: string, soft = false) { const w = $('warn'); if (w.textContent !== text) w.textContent = text; w.classList.toggle('soft', soft); }
 
   update(ac: Aircraft, dt: number, o: { seat: boolean; target: Approach | null; from: Airport; left: number; total: number; secs: number; ap: boolean; warp: number; cam: string; braking: boolean; night: number }) {
-    const small = innerWidth <= 860; this.tapes(ac, small, o); this.yoke(ac, dt);
+    const small = narrow(); this.tapes(ac, small, o); this.yoke(ac, dt);
     this.slow -= dt; if (this.slow > 0) return; this.slow = 0.1; const s = ac.spec, c = ac.c; $('yoke').style.opacity = o.seat && !small ? '0' : '1';
     const set = (id: string, f: number) => { ($(id).querySelector('.knob') as HTMLElement).style.top = `calc(26px + (100% - 64px) * ${f.toFixed(3)})`; };
     set('thr', 1 - c.throttle); $('thr').classList.toggle('rev', c.reverse && s.reverse); $('thr').querySelector('output')!.textContent = c.reverse && ac.reverser > 0.3 ? 'REV' : ac.burner > 0.3 ? 'BURN' : Math.round(c.throttle * 100) + '%'; $('thr').setAttribute('aria-valuenow', String(Math.round(c.throttle * 100)));
@@ -45,7 +47,7 @@ export class Hud {
 
   private box(g: CanvasRenderingContext2D, w: number, h: number) { g.fillStyle = 'rgba(16,34,46,.5)'; g.beginPath(); g.roundRect(0, 0, w, h, 12); g.fill(); }
   private tapes(ac: Aircraft, small: boolean, o: { target: Approach | null }) {
-    const s = ac.spec, kt = ac.ias / KT, ft = ac.alt * 3.2808; const H = small ? 222 : 270;
+    const s = ac.spec, kt = ac.ias / KT, ft = ac.alt * 3.2808; const H = innerHeight <= 500 ? 160 : small ? 222 : innerHeight <= 600 ? 220 : 270;
     { // speed
       const w = small ? 76 : 92, g = this.spd.begin(w, H), P = 2.1, y = (v: number) => H / 2 - (v - kt) * P; this.box(g, w, H); g.save(); g.beginPath(); g.roundRect(0, 0, w, H, 12); g.clip();
       const max = Math.min(s.vmo, s.flaps[ac.c.flap].max, ac.gear > 0.1 && s.retract ? s.gearMax : 999) / KT, min = s.vapp / KT * (ac.c.flap ? 0.86 : 1.12); g.fillStyle = '#e8392c'; g.fillRect(w - 6, 0, 6, Math.max(0, y(max))); if (!ac.anyWheel) { g.fillStyle = '#f5b62e'; g.fillRect(w - 6, y(min), 6, H); }

@@ -64,7 +64,8 @@ export function keepOut(near: Airport[], u: [number, number, number], base: numb
 
 export function buildCity(hs: Heights, c: City, quality: number): Built {
   const placed: Mark[] = [], d = hs.d, st = styleOf(d, c), r = rng(c.i * 7919 + 13), near = hs.shapers(c.site.u, c.r), group = new Group(), boxes: Box[] = [], m = new Matrix4(), rot = hash(c.i, 5) * 1.5, cs = Math.cos(rot), sn = Math.sin(rot);
-  const marks = LANDMARKS.filter(l => l.city === c.name && (!l.country || d.countries[c.country].iso === l.country)), spots = marks.map(l => ({ l, ...findSpot(hs, c, l, near) }));
+  const spots = landmarksOf(d, c).map(l => ({ l, ...findSpot(hs, c, l, near) })), clear = spots.map(s => ({ x: s.x, y: s.y, r: s.l.clear + 35 }));
+  for (const o of d.citiesNear(c.site.u, c.r + 4500)) if (o !== c) for (const l of landmarksOf(d, o)) { const q = findSpot(hs, o, l, hs.shapers(o.site.u, o.r)), [x, y] = local(c.site, offset(o.site, q.x, q.y)); clear.push({ x, y, r: l.clear + 35 }); } // leave room for the neighbours' landmarks too
   const block = 78, R = c.r * 1.12, N = Math.ceil(R / block), mats: number[] = [], cols: number[] = [], roofs: number[] = [], top = TALL[c.name] ?? st.high * clamp(0.35 + Math.sqrt(c.pop / 5e6), 0.3, 1.1), col = new Color();
   const put = (x: number, y: number, h0: number, w: number, dd: number, h: number, wall: number, roof: number, glass: boolean) => {
     m.makeRotationY(rot).setPosition(x, h0, -y); const e = m.elements; for (let i = 0; i < 16; i++) mats.push(i < 3 ? e[i] * w : i >= 4 && i < 7 ? e[i] * h : i >= 8 && i < 11 ? e[i] * dd : e[i]);
@@ -74,7 +75,7 @@ export function buildCity(hs: Heights, c: City, quality: number): Built {
   for (let i = -N; i <= N && mats.length / 16 < max; i++) for (let j = -N; j <= N; j++) {
     const gx = i * block, gy = j * block, x = gx * cs - gy * sn, y = gx * sn + gy * cs, dist = hyp(x, y) / c.r; if (dist > 1.12) continue;
     const seed = r(), core = Math.exp(-dist * dist * 9), keep = 0.97 - smooth(0.35, 1.12, dist) * 0.62; if (seed > keep) continue; if ((i % 7 === 0 && j % 5 === 0) || i % 6 === 0 && dist > 0.1) continue; // parks and avenues
-    const u = offset(c.site, x, y), g = hs.at(u, near); if (g.coast < 45 || g.field > 0.05) continue; const h0 = g.h - 2.5, cap = keepOut(near, u, g.h); if (cap < 6) continue; if (spots.some(s => hyp(s.x - x, s.y - y) < s.l.clear)) continue;
+    const u = offset(c.site, x, y), g = hs.at(u, near); if (g.coast < 45 || g.field > 0.05) continue; const h0 = g.h - 2.5, cap = keepOut(near, u, g.h); if (cap < 6) continue; if (clear.some(s => hyp(s.x - x, s.y - y) < s.r)) continue;
     const tower = r() < st.towers * (0.25 + core * 2.6), n = tower ? 1 : core > 0.4 ? 1 : dist > 0.6 ? 4 : 2;
     for (let k = 0; k < n; k++) {
       const q = n === 1 ? [0, 0] : n === 2 ? [k ? 17 : -17, 0] : [k & 1 ? 17 : -17, k & 2 ? 17 : -17], ox = q[0] * cs - q[1] * sn, oy = q[0] * sn + q[1] * cs;
@@ -92,10 +93,12 @@ export function buildCity(hs: Heights, c: City, quality: number): Built {
   for (const s of spots) { const ms = new Mesh(s.l.make().build(), materials().solid), k = s.l.scale; ms.scale.setScalar(k); ms.position.set(s.x, s.h - 0.5, -s.y); ms.rotation.y = -(s.l.turn ?? 0); ms.renderOrder = 2; ms.castShadow = true; group.add(ms); placed.push({ name: s.l.name, site: site(offset(c.site, s.x, s.y)), h: s.h + s.l.tall * k }); boxes.push({ x: s.x, y: s.y, w: s.l.solid * 2, d: s.l.solid * 2, h: s.h + s.l.tall * k, c: 1, s: 0 }); }
   group.matrixAutoUpdate = false; return { group, boxes, site: c.site, count: n, marks: placed };
 }
+/** Landmarks that belong to this city: only the biggest city of that name has them */
+function landmarksOf(d: WorldData, c: City): Landmark[] { const l = LANDMARKS.filter(l => l.city === c.name); return l.length && d.cities.some(o => o.name === c.name && o.pop > c.pop) ? [] : l; }
 /** Finds dry, clear ground near where the landmark belongs */
 export function findSpot(hs: Heights, c: City, l: Landmark, near: Airport[]): { x: number; y: number; h: number; ok: boolean } {
   const X = l.at[0] * c.r, Y = l.at[1] * c.r;
-  for (let ring = 0; ring < 14; ring++) for (let k = 0; k < Math.max(1, ring * 6); k++) {
+  for (let ring = 0; ring < (l.water ? 44 : 14); ring++) for (let k = 0; k < Math.max(1, ring * 6); k++) {
     const a = k / Math.max(1, ring * 6) * 6.283, x = X + Math.cos(a) * ring * 160, y = Y + Math.sin(a) * ring * 160, u = offset(c.site, x, y), g = hs.at(u, near), h = g.h, coast = g.coast;
     if (l.water ? coast > -60 || coast < -900 : coast < l.solid * l.scale * 0.8 + 30) continue; if (g.field > 0.05 || keepOut(near, u, h) < l.tall * l.scale) continue; return { x, y, h: l.water ? h - 1 : h, ok: true };
   }

@@ -14,7 +14,7 @@ import { Input } from './game/input';
 import { Effects, Gates } from './game/fx';
 import { Sound } from './game/audio';
 import { departure, finalDistance, finish, judge, lineUp, onFinal, windAt, windFor, ROUGH, WIND, type Landing } from './game/route';
-import { $, Hud } from './ui/hud';
+import { $, Hud, narrow } from './ui/hud';
 import { Globe } from './ui/globe';
 import { Menu, Picker, crashCard, keysCard, load, pauseCard, place as town, reportCard, save, type Settings } from './ui/menu';
 
@@ -56,7 +56,7 @@ class Game {
     c.addEventListener('pointerdown', e => { pt.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; c.setPointerCapture(e.pointerId); (document.activeElement as HTMLElement | null)?.blur?.(); });
     c.addEventListener('pointermove', e => { const q = pt.get(e.pointerId); if (!q) return; const dx = e.clientX - q[0], dy = e.clientY - q[1]; q[0] = e.clientX; q[1] = e.clientY; moved += Math.abs(dx) + Math.abs(dy); if (pt.size === 2) { const [a, b] = [...pt.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) this.wheel((gap - d) * 4); gap = d; return; } if (this.screen === 'globe') this.globe?.drag(dx, dy); else { this.orbit.yaw -= dx * 0.005; this.orbit.pitch = clamp(this.orbit.pitch + dy * 0.004, -1.2, 1.2); this.orbit.hold = 3; } });
     const up = (e: PointerEvent) => { if (!pt.delete(e.pointerId)) return; gap = 0; if (this.screen === 'globe' && moved < 6) { const a = this.globe?.pick(e.clientX, e.clientY, innerWidth, innerHeight); if (a) this.picker.choose(a); } }; c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', e => { e.preventDefault(); this.wheel(e.deltaY); }, { passive: false }); document.addEventListener('visibilitychange', () => { if (document.hidden && this.screen === 'flight') this.pause(); });
+    $('fleet').addEventListener('wheel', e => { if (!e.deltaX) $('fleet').scrollLeft += e.deltaY; }, { passive: true }); c.addEventListener('wheel', e => { e.preventDefault(); this.wheel(e.deltaY); }, { passive: false }); document.addEventListener('visibilitychange', () => { if (document.hidden && this.screen === 'flight') this.pause(); });
   }
   private held = false;
   private wheel(d: number) { if (this.screen === 'globe') this.globe?.wheel(d); else this.zoom = clamp(this.zoom * Math.exp(d * 0.001), 0.45, 4); }
@@ -95,7 +95,7 @@ class Game {
   // ------------------------------------------------------------ globe
   openGlobe(k: 'from' | 'to' | 'map') {
     if (k !== 'map' && this.screen !== 'menu' || k === 'map' && this.screen !== 'flight') return; this.hot = k; this.globe ??= new Globe(this.data); const cur = k === 'from' ? this.from : this.to; this.show('globe');
-    this.picker.open(k === 'from' ? 'Where do you start?' : k === 'to' ? 'Where to?' : 'You are here', k === 'from' ? 'Start in' : 'Fly to', k === 'from' ? this.to : this.from, cur); const u = k === 'map' ? this.ac.frame.u : cur.site.u; this.globe.lat = clamp(latOf(u), -70, 70); this.globe.lon = lonOf(u) - 14; this.globe.dist = 2.9; this.globe.look(u, 2.1); this.drawRoute(cur); if (!touch) $('gFind').focus();
+    this.picker.open(k === 'from' ? 'Where do you start?' : k === 'to' ? 'Where to?' : 'You are here', k === 'from' ? 'Start in' : 'Fly to', k === 'from' ? this.to : this.from, cur); const u = k === 'map' ? this.ac.frame.u : cur.site.u; this.globe.lat = clamp(latOf(u), -70, 70); this.globe.lon = lonOf(u) - 14; this.globe.dist = 2.9; this.globe.look(u, 2.1); this.drawRoute(cur); if (!touch && k !== 'map') $('gFind').focus();
   }
   private drawRoute(a: Airport) { const g = this.globe!, k = this.hot; g.show(k === 'from' ? a.site.u : this.from.site.u, k === 'from' ? this.to.site.u : a.site.u, k === 'map' ? this.ac.frame.u : null); }
   private closeGlobe() { this.globe?.dispose(); this.globe = null; this.show(this.hot === 'map' ? 'flight' : 'menu'); }
@@ -126,7 +126,7 @@ class Game {
   loop = (t: number) => { requestAnimationFrame(this.loop); const dt = clamp((t - this.last) / 1000, 0.001, 0.1); this.last = t; this.frame(dt); };
   frame(dt: number) {
     const ac = this.ac, ex = ac.frame, p0: V3 = [...ex.u]; let gone = 0;
-    if (this.screen === 'globe') { this.gl.clear(); this.globe!.render(this.gl, innerWidth, innerHeight, dt, innerWidth > 860 ? -innerWidth * 0.12 : 0); return; }
+    if (this.screen === 'globe') { this.gl.clear(); this.globe!.render(this.gl, innerWidth, innerHeight, dt, !narrow() ? -innerWidth * 0.12 : 0); return; }
     const go = this.screen === 'flight' || this.screen === 'report' || this.landing !== null && this.screen !== 'pause'; let dx = 0, dy = 0;
     if (go) { const a: [number, number] = this.sim(dt); dx = a[0]; dy = a[1]; gone = 1; } void p0; void gone;
     this.world.clouds.shift(dx, dy); this.world.wind = this.windDir; const camAlt = ac.alt, view = this.far(camAlt);
@@ -204,7 +204,7 @@ class Game {
       qb.setFromAxisAngle(UP, o.yaw); qc.setFromAxisAngle(RIGHT, -0.135 - o.pitch); cam.quaternion.copy(this.rig).multiply(qb).multiply(qc); const d = D * this.zoom * (1 + ac.burner * 0.08) * (cam.aspect < 0.9 ? 1.35 : 1); v.set(0, 0, 1).applyQuaternion(cam.quaternion).multiplyScalar(d); w.set(0, 1, 0).applyQuaternion(this.rig).multiplyScalar(d * 0.1); cam.position.set(v.x + w.x, ac.alt + v.y + w.y, v.z + w.z); const u = offset(ac.frame, cam.position.x, -cam.position.z), gy = this.world.hs.height(u) + 1.8; if (cam.position.y < gy) cam.position.y = gy; fov = 48 + smooth(60, 330, ac.speed) * 9;
     }
     if (!inside && rough > 0.01) { const k = rough * 0.0028; cam.rotateX(Math.sin(t * 43) * k + Math.sin(t * 71) * k * 0.6); cam.rotateY(Math.sin(t * 37 + 2) * k * 0.7); }
-    cam.fov = cam.aspect < 0.8 && !inside ? fov * 1.18 : fov; cam.near = near; cam.far = this.far(ac.alt) * 1.5 + 9000; if (menu && innerWidth > 860) cam.setViewOffset(innerWidth, innerHeight, innerWidth * 0.12, innerHeight * 0.07, innerWidth, innerHeight); else if (menu) cam.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.27, innerWidth, innerHeight); else if (this.screen === 'report' && innerWidth >= 1000) cam.setViewOffset(innerWidth, innerHeight, innerWidth * 0.18, 0, innerWidth, innerHeight); else cam.clearViewOffset(); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    cam.fov = cam.aspect < 0.8 && !inside ? fov * 1.18 : fov; cam.near = near; cam.far = this.far(ac.alt) * 1.5 + 9000; if (menu && !narrow()) cam.setViewOffset(innerWidth, innerHeight, innerWidth * 0.12, innerHeight * 0.07, innerWidth, innerHeight); else if (menu) cam.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.27, innerWidth, innerHeight); else if (this.screen === 'report' && innerWidth >= 1000) cam.setViewOffset(innerWidth, innerHeight, innerWidth * 0.18, 0, innerWidth, innerHeight); else cam.clearViewOffset(); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
 
   // ------------------------------------------------------------ names in the world, advice
@@ -225,7 +225,7 @@ class Game {
       if (ac.stalled) warn = 'STALL'; else if (ac.saving) warn = 'TOO SLOW'; else if (!own && (ahead < 25 && sink > 3 || ac.agl < 320 && sink > 13) || own && ac.agl < 260 && sink > 9 + ac.agl * 0.03) warn = 'PULL UP'; else if (s.retract && ac.agl < 190 && sink > 1 && !c.gear && ac.ias < s.vapp * 1.6) warn = 'GEAR IS UP'; else if (ac.overspeed) { warn = 'TOO FAST'; soft = true; } else if (ac.ias > s.flaps[c.flap].max * 1.04) { warn = 'FLAPS: SLOW DOWN'; soft = true; } else if (s.retract && c.gear && ac.ias > s.gearMax * 1.05) { warn = 'GEAR: SLOW DOWN'; soft = true; } } this.hud.warn(warn, soft);
     // one tip at a time
     const T = touch, k = (a: string, b: string) => T ? b : a; let tip = '';
-    if (ac.crashed || this.landing && ac.speed < 2) tip = ''; else if (this.landing) tip = c.reverse || !s.reverse || ac.speed < 30 ? (ac.speed > 4 ? k('Hold [B] to brake', 'Hold Brakes to stop') : '') : k('[R] for reverse thrust, hold [B] to brake', 'Reverse, then hold Brakes');
+    if (ac.crashed || this.landing && ac.speed < 2) tip = ''; else if (this.landing) tip = this.ap.on ? '' : c.reverse || !s.reverse || ac.speed < 30 ? (ac.speed > 4 ? k('Hold [B] to brake', 'Hold Brakes to stop') : '') : k('[R] for reverse thrust, hold [B] to brake', 'Reverse, then hold Brakes');
     else if (this.ap.on) tip = this.apT < 7 ? k('The autopilot is flying. Touch the arrow keys any time to take over', 'The autopilot is flying. Move the yoke to take over') : ac.agl > 500 && this.warp === 1 && this.calm() && this.apT < 40 ? k('[T] speeds up time, [C] changes the view, [M] opens the map', 'Tap Time to speed things up') : '';
     else if (ac.anyWheel && !near) tip = c.throttle < 0.75 ? k('Hold [W] for full power', 'Slide Thrust to the top') : ac.ias < s.vr * 0.97 ? (ac.speed < 8 ? k('Power is building. Steer with [A] [D]', 'Power is building') : `Lift off at ${kt(s.vr)} knots`) : k('Now hold [↓] to lift the nose', 'Now pull the yoke down to lift the nose');
     else if (!near && this.elapsed < 240 && s.retract && c.gear && ac.agl > 18 && ac.vs > 0) tip = k('Wheels up: press [G]', 'Wheels up: tap Gear'); else if (!near && c.flap > 0 && ac.agl > 120 && ac.ias > s.vr * 1.25) tip = k('Flaps up: press [V]', 'Flaps up: slide Flaps to the top');

@@ -7,6 +7,8 @@ export interface FlapStep { name: string; deg: number; cl: number; cd: number; m
 export interface Wheel { p: [number, number, number]; steer?: boolean; brake?: boolean; travel: number }
 export interface Engine { p: [number, number, number]; thrust?: number; power?: number }
 export interface PlaneSpec {
+  /** Computers fly it in real life too, so they stay on in Real mode */
+  fbw?: boolean;
   id: string; name: string; blurb: string; role: string; livery: number;
   kind: 'airliner' | 'light' | 'fighter';
   control: 'yoke' | 'stick' | 'sidestick';
@@ -47,7 +49,7 @@ export const SPECS: PlaneSpec[] = [
     points: [[0, -1.2, -18.6], [0, 0.3, 17.5], [-17.8, 0.6, 5], [17.8, 0.6, 5], [0, -2.05, 0], [-4.83, -2.85, -4], [4.83, -2.85, -4]], eye: [-0.55, 1.05, -16.6], cam: 48,
   },
   {
-    id: 'a320', name: 'Airbus A320', role: 'Short-haul jet', blurb: 'Sidestick, smooth manners and the busiest routes on Earth.', livery: 2,
+    id: 'a320', fbw: true, name: 'Airbus A320', role: 'Short-haul jet', blurb: 'Sidestick, smooth manners and the busiest routes on Earth.', livery: 2,
     kind: 'airliner', control: 'sidestick', mass: 61000, S: 122.6, b: 35.8, c: 4.2, L: 37.6,
     cl0: 0.2, cla: 5.2, stall: 14.5, cd0: 0.021, k: 0.04, mdd: 0.8,
     flaps: [f('UP', 0, 0, 0, 999), f('1', 8, 0.45, 0.012, 230 * KT), f('2', 16, 0.72, 0.026, 200 * KT), f('3', 24, 0.95, 0.045, 185 * KT), f('FULL', 36, 1.2, 0.078, 177 * KT)], takeoffFlap: 1, landFlap: 4,
@@ -69,7 +71,7 @@ export const SPECS: PlaneSpec[] = [
     points: [[0, -1.5, -31.5], [0, 1.2, 34], [-32, 1.5, 14], [32, 1.5, 14], [0, -3.4, 0], [-11.7, -4.4, -6.5], [11.7, -4.4, -6.5], [-20.8, -3.5, 3], [20.8, -3.5, 3]], eye: [-0.6, 4.3, -27.4], cam: 88,
   },
   {
-    id: 'a380', name: 'Airbus A380', role: 'Double-decker', blurb: 'The largest airliner ever built. Give it time and a long runway.', livery: 4,
+    id: 'a380', fbw: true, name: 'Airbus A380', role: 'Double-decker', blurb: 'The largest airliner ever built. Give it time and a long runway.', livery: 4,
     kind: 'airliner', control: 'sidestick', mass: 395000, S: 845, b: 79.8, c: 11.5, L: 72.7,
     cl0: 0.22, cla: 4.9, stall: 15, cd0: 0.019, k: 0.048, mdd: 0.86,
     flaps: [f('UP', 0, 0, 0, 999), f('1', 8, 0.4, 0.012, 260 * KT), f('2', 17, 0.7, 0.028, 220 * KT), f('3', 25, 0.9, 0.046, 196 * KT), f('FULL', 33, 1.1, 0.068, 182 * KT)], takeoffFlap: 1, landFlap: 4,
@@ -102,7 +104,7 @@ export const SPECS: PlaneSpec[] = [
     points: [[0, -0.5, -7.2], [0, 0.4, 7], [-8.1, -0.2, 0.5], [8.1, -0.2, 0.5], [0, -0.95, 0]], eye: [-0.36, 0.52, -4.75], cam: 22,
   },
   {
-    id: 'f16', name: 'F-16', role: 'Fighter', blurb: 'Afterburner, sidestick and more thrust than sense.', livery: 7,
+    id: 'f16', fbw: true, name: 'F-16', role: 'Fighter', blurb: 'Afterburner, sidestick and more thrust than sense.', livery: 7,
     kind: 'fighter', control: 'sidestick', mass: 11500, S: 34, b: 9.96, c: 3.45, L: 15,
     cl0: 0.08, cla: 4, stall: 24, cd0: 0.021, k: 0.12, mdd: 0.95,
     flaps: [f('UP', 0, 0, 0, 999), f('HALF', 10, 0.18, 0.012, 300 * KT), f('FULL', 20, 0.34, 0.03, 260 * KT)], takeoffFlap: 1, landFlap: 2,

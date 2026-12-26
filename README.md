@@ -15,7 +15,7 @@ npm install
 npm run dev
 ```
 
-`npm run build` writes the finished website to `dist/`. Any static host can serve that folder. To use GitHub Pages, set **Settings > Pages > Source** to *GitHub Actions* and run the *Publish website* workflow.
+`npm run build` writes the finished website to `dist/`. Any static host can serve that folder. On Netlify, choose **Add new project > Import an existing project** and pick this repository: `netlify.toml` holds the settings. To use GitHub Pages instead, set **Settings > Pages > Source** to *GitHub Actions* and run the *Publish website* workflow.
 
 ## Fly with friends
 

@@ -1,5 +1,5 @@
 /** A small low-poly Earth for choosing airports. */
-import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Group, HemisphereLight, CatmullRomCurve3, IcosahedronGeometry, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshLambertMaterial, PerspectiveCamera, Points, Scene, ShaderMaterial, SphereGeometry, TubeGeometry, Vector3, type WebGLRenderer } from 'three';
+import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DirectionalLight, Group, HemisphereLight, CatmullRomCurve3, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshLambertMaterial, PerspectiveCamera, Points, Scene, ShaderMaterial, SphereGeometry, TubeGeometry, Vector3, type WebGLRenderer } from 'three';
 import { type V3, clamp, latOf, lerp, lonOf, toVec, wrap, DEG } from '../geo';
 import type { Airport, WorldData } from '../world/data';
 import { LOOK } from '../world/terrain';
@@ -8,21 +8,28 @@ const xyz = (u: V3, r = 1): [number, number, number] => [u[0] * r, u[2] * r, -u[
 const SELECT = new Color(0xff6a3d);
 /** Sample points inside a triangle, so colours average out and coasts stay clean */
 const MIX = [[0.34, 0.33, 0.33], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.15, 0.7], [0.45, 0.45, 0.1], [0.1, 0.45, 0.45], [0.45, 0.1, 0.45]];
+/** The sphere starts as an icosahedron, and each of its 20 faces is cut into CUT x CUT triangles */
+const CUT = 97, T = (1 + Math.sqrt(5)) / 2, ICO = [-1, T, 0, 1, T, 0, -1, -T, 0, 1, -T, 0, 0, -1, T, 0, 1, T, 0, -1, -T, 0, 1, -T, T, 0, -1, T, 0, 1, -T, 0, -1, -T, 0, 1];
+const FACES = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
 export class Globe {
   scene = new Scene(); cam = new PerspectiveCamera(34, 1, 0.01, 20); private ball = new Group(); private dots!: Points; private route: Mesh | null = null; private pins = new Group(); lat = 22; lon = 78; dist = 3.4; private to: { lat: number; lon: number; dist: number } | null = null; private v = new Vector3(); private px = { value: 1 }; private zoom = { value: 1 };
   constructor(private d: WorldData) {
-    const g = new IcosahedronGeometry(1, 96), p = g.getAttribute('position') as BufferAttribute, look = LOOK(d.palette), G = d.globe, col = new Uint8Array(p.count * 3), c = new Color(), rgb = [0, 0, 0];
+    const look = LOOK(d.palette), G = d.globe, tris = 20 * CUT * CUT, pos = new Float32Array(tris * 9), col = new Uint8Array(tris * 9), g = new BufferGeometry(), t = new Float64Array(9); let i = 0;
     const at = (x: number, y: number, z: number) => { const la = Math.asin(clamp(y, -1, 1)) / DEG, lo = Math.atan2(-z, x) / DEG; return clamp(Math.floor((90 - la) / 180 * G.h), 0, G.h - 1) * G.w + Math.floor((lo + 540) % 360 / 360 * G.w) % G.w; };
-    for (let i = 0; i < p.count; i += 3) {
-      let wet = 0, R0 = 0, G0 = 0, B0 = 0; const X = [0, 1, 2].map(m => p.getX(i + m)), Y = [0, 1, 2].map(m => p.getY(i + m)), Z = [0, 1, 2].map(m => p.getZ(i + m)), j = 0.965 + ((i * 7919) % 97) / 97 * 0.07;
-      for (const [a, b, e] of MIX) { const x = X[0] * a + X[1] * b + X[2] * e, y = Y[0] * a + Y[1] * b + Y[2] * e, z = Z[0] * a + Z[1] * b + Z[2] * e, l = Math.hypot(x, y, z), k = at(x / l, y / l, z / l); if (G.land[k] < 128) { wet++; continue; } const q = look[G.color[k]].rgb; R0 += q[0]; G0 += q[1]; B0 += q[2]; }
-      const n = MIX.length - wet; if (n > MIX.length / 2 - 0.5) { rgb[0] = R0 / n * 1.1; rgb[1] = G0 / n * 1.1; rgb[2] = B0 / n * 1.1; } else { rgb[0] = 40; rgb[1] = 112; rgb[2] = 168; }
-      c.setRGB(Math.min(255, rgb[0] * j) / 255, Math.min(255, rgb[1] * j) / 255, Math.min(255, rgb[2] * j) / 255); for (let m = 0; m < 3; m++) { col[(i + m) * 3] = c.r * 255; col[(i + m) * 3 + 1] = c.g * 255; col[(i + m) * 3 + 2] = c.b * 255; }
-      for (let m = 0; m < 3; m++) { const x = p.getX(i + m), y = p.getY(i + m), z = p.getZ(i + m), q = at(x, y, z), h = G.land[q] > 127 ? 1.001 + G.height[q] / 255 * 0.02 : 1; p.setXYZ(i + m, x * h, y * h, z * h); }
-    }
-    g.setAttribute('color', new BufferAttribute(col, 3, true)); g.deleteAttribute('uv'); g.deleteAttribute('normal'); const mat = new MeshLambertMaterial({ vertexColors: true, flatShading: true }); mat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = pow(vColor.rgb, vec3(2.0));'); }; this.ball.add(new Mesh(g, mat));
-    const bp: number[] = []; for (const l of d.borders) for (let i = 0; i + 3 < l.pts.length; i += 2) bp.push(...xyz(toVec(l.pts[i + 1], l.pts[i]), 1.0065), ...xyz(toVec(l.pts[i + 3], l.pts[i + 2]), 1.0065));
-    const bg = new BufferGeometry(); bg.setAttribute('position', new Float32BufferAttribute(bp, 3)); this.ball.add(new LineSegments(bg, new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42 })));
+    // corner k of the triangle in hand: u steps towards b and v steps towards c on the big face a, b, c
+    const corner = (k: number, a: number, b: number, c: number, u: number, v: number) => { const w = CUT - u - v; const x = ICO[a] * w + ICO[b] * u + ICO[c] * v, y = ICO[a + 1] * w + ICO[b + 1] * u + ICO[c + 1] * v, z = ICO[a + 2] * w + ICO[b + 2] * u + ICO[c + 2] * v; const l = Math.sqrt(x * x + y * y + z * z); t[k] = x / l; t[k + 1] = y / l; t[k + 2] = z / l; };
+    // written straight into compact arrays: three's own sphere makes a hundred megabytes of short-lived lists at this size
+    const put = () => {
+      let wet = 0, R = 0, Gr = 0, B = 0; const j = 0.965 + ((i / 3 * 7919) % 97) / 97 * 0.07;
+      for (const m of MIX) { const x = t[0] * m[0] + t[3] * m[1] + t[6] * m[2], y = t[1] * m[0] + t[4] * m[1] + t[7] * m[2], z = t[2] * m[0] + t[5] * m[1] + t[8] * m[2], l = Math.sqrt(x * x + y * y + z * z), k = at(x / l, y / l, z / l); if (G.land[k] < 128) { wet++; continue; } const q = look[G.color[k]].rgb; R += q[0]; Gr += q[1]; B += q[2]; }
+      const n = MIX.length - wet; if (n > MIX.length / 2 - 0.5) { const f = 1.1 / n; R *= f; Gr *= f; B *= f; } else { R = 40; Gr = 112; B = 168; }
+      for (let m = 0; m < 9; m += 3) { const q = at(t[m], t[m + 1], t[m + 2]), h = G.land[q] > 127 ? 1.001 + G.height[q] / 255 * 0.02 : 1; pos[i] = t[m] * h; pos[i + 1] = t[m + 1] * h; pos[i + 2] = t[m + 2] * h; col[i] = Math.min(255, R * j); col[i + 1] = Math.min(255, Gr * j); col[i + 2] = Math.min(255, B * j); i += 3; }
+    };
+    for (let f = 0; f < FACES.length; f += 3) { const a = FACES[f] * 3, b = FACES[f + 1] * 3, c = FACES[f + 2] * 3; for (let u = 0; u < CUT; u++) for (let v = 0; v < CUT - u; v++) { corner(0, a, b, c, u, v); corner(3, a, b, c, u + 1, v); corner(6, a, b, c, u, v + 1); put(); if (v < CUT - u - 1) { corner(0, a, b, c, u + 1, v); corner(3, a, b, c, u + 1, v + 1); corner(6, a, b, c, u, v + 1); put(); } } }
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setAttribute('color', new BufferAttribute(col, 3, true)); const mat = new MeshLambertMaterial({ vertexColors: true, flatShading: true }); mat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = pow(vColor.rgb, vec3(2.0));'); }; this.ball.add(new Mesh(g, mat));
+    let n = 0; for (const l of d.borders) n += Math.max(0, l.pts.length / 2 - 1); const bp = new Float32Array(n * 6); n = 0; for (const l of d.borders) for (let i = 0; i + 3 < l.pts.length; i += 2) { bp.set(xyz(toVec(l.pts[i + 1], l.pts[i]), 1.0065), n); bp.set(xyz(toVec(l.pts[i + 3], l.pts[i + 2]), 1.0065), n + 3); n += 6; }
+    const bg = new BufferGeometry(); bg.setAttribute('position', new BufferAttribute(bp, 3)); this.ball.add(new LineSegments(bg, new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42 })));
     const dp = new Float32Array(d.airports.length * 3), ds = new Float32Array(d.airports.length); d.airports.forEach((a, i) => { dp.set(xyz(a.site.u, 1.012), i * 3); ds[i] = this.rank(a); });
     const dg = new BufferGeometry(); dg.setAttribute('position', new BufferAttribute(dp, 3)); dg.setAttribute('rank', new BufferAttribute(ds, 1));
     this.dots = new Points(dg, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: this.px, zoom: this.zoom }, vertexShader: 'attribute float rank; uniform float px, zoom; varying float a; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; float face = dot(normalize(normalMatrix * position), normalize(-mv.xyz)); a = smoothstep(0.05, 0.25, face) * smoothstep(zoom - 0.12, zoom + 0.02, rank); gl_PointSize = px * mix(3.6, 8.5, rank); }', fragmentShader: 'varying float a; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; if (a < 0.02 || r > 1.0) discard; vec3 c = mix(vec3(1.0), vec3(0.05, 0.13, 0.2), smoothstep(0.55, 0.72, r)); gl_FragColor = vec4(c, a * smoothstep(1.0, 0.85, r));\n#include <colorspace_fragment>\n}' }));

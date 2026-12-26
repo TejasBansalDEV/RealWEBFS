@@ -1,0 +1,15 @@
+// Developer page: looks at one spot in the world. ?at=DEL or lat,lon &x=&y= metres &alt=&hdg=&tilt=&h=hour&plane=b737
+import { NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { Light, U } from '../src/world/light'; import { World } from '../src/world/world'; import { WorldData } from '../src/world/data'; import { Frame, offset, site, siteAt, R } from '../src/geo'; import { LAMP_PX } from '../src/world/airport'; import { PlaneModel } from '../src/planes/model'; import { specById } from '../src/planes/specs';
+const q = new URLSearchParams(location.search), num = (k: string, d: number) => +(q.get(k) ?? d);
+const gl = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.append(gl.domElement); gl.setSize(innerWidth, innerHeight); gl.toneMapping = NeutralToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap;
+const scene = new Scene(), light = new Light(gl, scene), cam = new PerspectiveCamera(num('fov', 55), innerWidth / innerHeight, num('near', 3), 260000), d = new WorldData();
+await d.open(new Uint8Array(await (await fetch('/data/world.bin')).arrayBuffer()));
+const at = q.get('at') ?? 'DEL', c = d.cities.find(c => c.name === at), s0 = d.byCode.get(at)?.site ?? c?.site ?? siteAt(...(at.split(',').map(Number) as [number, number]));
+const f = new Frame(offset(s0, num('x', 0), num('y', 0))); await d.want(f.u, 0.3); const w = new World(d, scene); w.clouds.cover = num('cloud', 0.3); const ground = w.hs.height(f.u), alt = ground + num('alt', 300), view = num('view', Math.min(120000, 40000 + alt * 22));
+light.weather = (q.get('w') as never) ?? 'clear'; w.clouds.shift(num('cx', 900), num('cy', 700));
+for (let i = 0; i < 400; i++) { w.update(f, alt, view, 1000); if (!w.waiting && i > 2) { w.update(f, alt, view, 1000); if (!w.waiting) break; } await new Promise(r => setTimeout(r, 5)); }
+light.update(num('h', 16.8), site(f.u).u[2] * 57.3, f.twist, alt, view); light.shadows(0, ground, 0, num('sh', 400)); w.clouds.update(alt, false); LAMP_PX.value = innerHeight * 0.9; U.uTime.value = 3;
+const hdg = num('hdg', 0) / 57.3, tl = num('tilt', -8) / 57.3; cam.position.set(0, alt, 0); cam.lookAt(Math.sin(hdg) * Math.cos(tl), alt + Math.sin(tl), -Math.cos(hdg) * Math.cos(tl)); cam.updateMatrixWorld();
+if (q.get('plane')) { const m = new PlaneModel(specById(q.get('plane')!)); m.paint.envMap = m.glass.envMap = light.env; m.pose(null, 0.02, light.night, { gear: num('g', 0) }); const D = num('pd', 60); m.root.position.set(Math.sin(hdg) * D, alt + Math.sin(tl) * D * 0.7 - num('py', 0), -Math.cos(hdg) * D); m.root.rotation.set(0, -hdg - num('turn', 20) / 57.3, num('roll', 0) / 57.3, 'YXZ'); scene.add(m.root); }
+gl.render(scene, cam); console.log('info', JSON.stringify({ tris: gl.info.render.triangles, calls: gl.info.render.calls, geos: gl.info.memory.geometries, tex: gl.info.memory.textures, ground: +ground.toFixed(0), R: +R.toFixed(0) })); (window as unknown as { done: boolean }).done = true;

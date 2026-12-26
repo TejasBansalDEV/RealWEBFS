@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RealWEBFS flight simulator</title>
+<meta name="claude:search" content="A low-poly flight simulator that runs in the browser. Pick one of ten aircraft, choose any two of about 2,500 real airports on a small globe, then take off, fly and land with gear, flaps, thrust and a moving yoke. Blocky world with real coastlines, countries, cities and landmarks under warm, realistic light. Also known as a flight sim, plane game or airplane simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17384c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ff6a3d'/%3E%3Cpath d='M16 4l2.2 9 10 6v2.6l-10-3-.8 6 3 2.2V29l-4.400-1.200L11.600 29v-2.200l3-2.200-.8-6-10 3V19l10-6z' fill='%23fff'/%3E%3C/svg%3E">
+<style>html,body{height:100%;margin:0;background:#17384c}#veil{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:linear-gradient(#2f6f9c,#f2b98a 78%,#e8935f);color:#fff;font:16px/1.4 B612,system-ui,sans-serif;z-index:50;transition:opacity .5s}#veil.gone{opacity:0;pointer-events:none}#veil b{font-size:34px;letter-spacing:-.02em}#veil i{display:block;width:220px;height:6px;border-radius:3px;background:#ffffff55;overflow:hidden}#veil i::after{content:"";display:block;height:100%;width:var(--p,4%);background:#fff;border-radius:3px;transition:width .25s}</style>
+</head>
+<body>
+<canvas id="view" aria-label="Flight view"></canvas>
+<div id="tags"><div id="mates"></div></div>
+
+<div id="hud" hidden>
+  <canvas id="hdg"></canvas>
+  <canvas id="spd"></canvas>
+  <canvas id="alt"></canvas>
+  <div id="trip"><b id="tripR"></b><span id="tripD"></span><i><u id="tripP"></u></i></div>
+  <div id="warn" role="status"></div>
+  <div id="toast" role="status"></div>
+  <div id="coach"></div>
+  <button id="crew" hidden aria-label="Pilots in your room"></button>
+  <button id="mapBtn" aria-label="Open the world map"><canvas id="mini"></canvas><span id="where"></span></button>
+  <div id="yoke" aria-label="Yoke. Drag to fly."><svg viewBox="-100 -80 200 160"><g id="yokeG"></g></svg></div>
+  <div id="quad">
+    <div id="thr" class="lever" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" tabindex="-1"><div class="slot"></div><div class="knob"></div><output></output><label>Thrust</label></div>
+    <div id="flp" class="lever" role="slider" aria-label="Flaps" tabindex="-1"><div class="slot"></div><div class="knob"></div><output></output><label>Flaps</label></div>
+    <div id="ger" class="lever" role="switch" aria-label="Landing gear" tabindex="-1"><div class="slot"></div><div class="knob"></div><output><s></s><s></s><s></s></output><label>Gear</label></div>
+    <div id="sw"><button data-k="KeyB">Brakes</button><button data-k="KeyX">Air brakes</button><button data-k="KeyR">Reverse</button></div>
+  </div>
+  <div id="tools">
+    <button data-k="KeyP" id="apBtn">Autopilot</button><button data-k="KeyT" id="warpBtn">Time 1×</button><button data-k="KeyC" id="camBtn">Chase view</button><button data-k="Escape">Pause</button>
+  </div>
+</div>
+
+<main id="menu" hidden>
+  <header><h1>RealWEBFS</h1><nav><button id="keysBtn">Controls</button><button id="sndBtn">Sound on</button></nav></header>
+  <section id="plane">
+    <p id="pRole"></p><h2 id="pName"></h2><p id="pBlurb"></p>
+    <dl><div><dt>Cruise</dt><dd id="pCr"></dd></div><div><dt>Lift-off</dt><dd id="pVr"></dd></div><div><dt>Landing</dt><dd id="pVa"></dd></div><div><dt>Wingspan</dt><dd id="pSp"></dd></div></dl>
+    <div id="fleet" role="radiogroup" aria-label="Choose an aircraft"></div>
+  </section>
+  <div id="pass">
+    <div class="route">
+      <button type="button" id="from"><small>From</small><b></b><span></span></button>
+      <button type="button" id="swap" aria-label="Swap the two airports"><svg viewBox="0 0 32 32" width="30"><path d="M3 14.500l3-.5 3 2.500h6L10.500 6.500h3L21 16.500h5.500a2.200 2.200 0 010 3H21L13.500 29h-3L15 19.500H9l-3 2.500-3-.5 1.500-3.500z" fill="currentColor"/></svg></button>
+      <button type="button" id="to"><small>To</small><b></b><span></span></button>
+    </div>
+    <p id="dist"></p>
+    <div class="tear"></div>
+    <fieldset id="fStart"><legend>Start</legend></fieldset>
+    <fieldset id="fMode"><legend>Handling</legend></fieldset>
+    <fieldset id="fSky"><legend>Weather</legend></fieldset>
+    <label id="clock">Time of day <output></output><input type="range" id="hour" min="0" max="23.75" step="0.25"></label>
+    <button id="go" type="button">Take off</button>
+    <button id="with" type="button">Fly with friends</button>
+  </div>
+</main>
+
+<section id="globe" hidden>
+  <div id="gPanel"><h2 id="gTitle"></h2><input type="search" id="gFind" placeholder="City, airport or code" aria-label="Find an airport" autocomplete="off" spellcheck="false"><div id="gList"></div></div>
+  <div id="gCard" hidden><div><b></b><span></span></div><div id="gSize" hidden></div><button id="gOk"></button></div>
+  <div id="gTags"></div>
+  <button id="gBack">Back</button>
+</section>
+
+<section id="report" class="sheet" hidden></section>
+<section id="pause" class="sheet" hidden></section>
+<section id="keys" class="sheet" hidden></section>
+<section id="room" class="sheet" hidden></section>
+<div id="veil"><b>RealWEBFS</b><span id="veilT">Unfolding the map</span><i></i></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>
